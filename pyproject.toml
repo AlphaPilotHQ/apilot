@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=83.0.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "apilot"
+version = "0.2.0"
+description = "The strategy, backtest and factor engine behind AlphaPilot"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+dependencies = [
+    "pydantic>=2.12.5",
+    # 2.x 的分批预测与整表预测对不上（test_prediction），没适配前不放开
+    "polars>=1.38.1,<2",
+    "numpy>=2.4.2",
+    "requests>=2.33.0",
+    # R2 行情桶：采集器写，api、沙箱读；pyjwt 给沙箱签只读临时凭据
+    "boto3>=1.42.0",
+    "pyjwt>=2.10.1",
+]
+
+[project.urls]
+Homepage = "https://www.alphapilot.tech"
+Repository = "https://github.com/AlphaPilotHQ/apilot"
+
+[project.optional-dependencies]
+# 模型训练与预测：LightGBM 及其 Arrow 输入
+training = [
+    "lightgbm[arrow]>=4.6.0",
+    "pyarrow>=23.0.0",
+]
+
+hyperliquid = [
+    "eth-account>=0.13.0",
+    "hyperliquid-python-sdk==0.24.0",
+]
+
+test = [
+    "pytest>=9.0.3",
+    "apilot[hyperliquid]",
+    "apilot[training]",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = [
+    "apilot",
+    "apilot.*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+
+[tool.setuptools]
+package-dir = { "" = "src" }

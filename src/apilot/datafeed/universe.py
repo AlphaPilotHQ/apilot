@@ -1,0 +1,280 @@
+"""预定义池：按历史日线计算成分，不保存另一份派生数据。
+
+``top*pct`` 按 Hyperliquid 永续排名；``all_top*pct`` 按综合行情（统一行情，
+``{币}-USD-PERP``）排名，历史更长，实盘时换成同一档的 Hyperliquid 池；``xyz`` 是 xyz 上
+标的为美股的永续，不排名；``us_top*`` 是按成交额排名的前若干只美股（不含 ETF），实盘时
+换成 ``xyz``。不用标普 500 成分：2026-11-28 xyz 的 56 只美股永续里标普只覆盖 31 只，
+``us_top100`` / ``us_top500`` / ``us_top1000`` 分别覆盖 36 / 45 / 48 只。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+import polars as pl
+
+from apilot.constant import InstrumentKind
+from apilot.datafeed import store
+
+_DAY = timedelta(days=1)
+#: D 日的成分只用截至 D−2 的数据
+_LAG = 2 * _DAY
+BUFFER = 2
+#: 按只数分档的缓冲：取前 N 只的池，新进要排进前 0.9N，已在池里的排到 1.1N 以内都留着
+_COUNT_BUFFER = 10
+#: 综合行情的市场：标的 id 是 ``{币}-USD-PERP``，不在任何交易所挂牌，实盘时换成交易所的
+RESEARCH_MARKET = store.MarketSpec(InstrumentKind.PERP, "USD")
+#: 综合标的 id 的结尾
+RESEARCH_SUFFIX = RESEARCH_MARKET.instrument("").id
+
+
+@dataclass(frozen=True)
+class Pool:
+    """一个预定义池。
+
+    Attributes:
+        top: 按 30 根日线的日均成交额从高到低取前百分之几（``by_count`` 时是前几只）；
+            百分比的 100 是全部，不排名。
+        series: 排名用的日线，成分都是它里面的 coin。
+        live: 实盘时换成的池；成分本身就在交易所交易的为 None。
+        by_count: ``top`` 是只数：股票能取到日线的家数随年份变化很大（非 ETF 2016 年约
+            4,550 只、2022 年约 8,480 只、现在约 6,920 只，数据源早年缺后来退市的公司），
+            按百分比取的话池子大小跟着数据覆盖变。
+    """
+
+    top: int
+    series: str
+    live: str | None = None
+    by_count: bool = False
+
+    @property
+    def dex(self) -> str:
+        """成分在 Hyperliquid 的哪个永续 dex 交易：主站是空串。"""
+        return "xyz" if self.series == XYZ_PERPS else ""
+
+
+#: Hyperliquid 永续的日线：它的池按它排名，综合标的按它找同一个币的永续
+HYPERLIQUID_PERPS = "kline/1d/hyperliquid"
+_RESEARCH = "kline/1d/crypto"
+#: xyz 上标的是美股的永续：没有自己的行，index 里只记哪些在挂、各自的杠杆
+XYZ_PERPS = "kline/1d/xyz"
+#: 美股日线：xyz 永续的行读它里面的（``xyz_stock``）
+US_STOCKS = "kline/1d/us"
+#: xyz 上的美股指数永续 → (读的 ETF, 一个合约单位是几份)：标价约是 ETF 的这么多倍，
+#: 2025-10 至 2026-12 收盘比的中位数 SP500 / SPY 10.03、XYZ100 / QQQ 41.09
+XYZ_INDEXES = {"xyz:SP500": ("SPY", 10), "xyz:XYZ100": ("QQQ", 41)}
+US_STOCK_MARKET = store.MarketSpec(InstrumentKind.STOCK, "USD")
+#: 池名 → 定义；按成交额排名的每套三档嵌套
+UNIVERSES: dict[str, Pool] = {
+    **{f"top{top}pct": Pool(top, HYPERLIQUID_PERPS) for top in (80, 50, 20)},
+    **{
+        f"all_top{top}pct": Pool(top, _RESEARCH, live=f"top{top}pct")
+        for top in (80, 50, 20)
+    },
+    "xyz": Pool(100, XYZ_PERPS),
+    **{
+        f"us_top{top}": Pool(top, US_STOCKS, live="xyz", by_count=True)
+        for top in (100, 500, 1000)
+    },
+}
+
+
+def xyz_stock(coin: str) -> tuple[str, int]:
+    """xyz 永续的 coin → (它读的美股代码, 一个合约单位是几股)：``xyz:AAPL`` →
+    ``("AAPL", 1)``；指数永续读跟踪那个指数的 ETF，``xyz:SP500`` → ``("SPY", 10)``。"""
+    return XYZ_INDEXES.get(coin) or (coin.removeprefix("xyz:"), 1)
+
+
+def is_research(instrument: str) -> bool:
+    """综合行情的标的：不在交易所挂牌，实盘时要换成交易所的。"""
+    return instrument.endswith(RESEARCH_SUFFIX)
+
+
+@dataclass(frozen=True)
+class Universe:
+    """日期 → 当日成分。"""
+
+    members: dict[date, frozenset[str]]
+
+    def at(self, dt: datetime) -> frozenset[str]:
+        """``dt`` 所在生效日的成分。"""
+        return self.members.get(dt.date(), frozenset())
+
+    def mask(self, frame: pl.DataFrame) -> pl.Series:
+        """按输入行序返回成分掩码，不移除标的的时序预热。"""
+        members = pl.DataFrame(
+            [(day, iid) for day, ids in self.members.items() for iid in ids],
+            schema={"date": pl.Date, "instrument_id": pl.String},
+            orient="row",
+        ).with_columns(pl.lit(True).alias("member"))
+        return (
+            frame.select(pl.col("datetime").dt.date().alias("date"), "instrument_id")
+            .join(
+                members, on=["date", "instrument_id"], how="left", maintain_order="left"
+            )["member"]
+            .fill_null(False)
+        )
+
+
+def resolve_universe(name: str, start: datetime, end: datetime) -> Universe:
+    """从日线起点重放缓冲规则，再截取 [start, end]；D 日只用截至 D−2 数据。
+
+    永续的池里，只能逐仓的币（杠杆 1）照常参与排名、但不进成分：池里的币都能加杠杆，
+    其他币的成分不受影响。股票的池不收 ETF，按交易日排名；周末和休市日沿用最近一个
+    交易日算出的成分。
+
+    Args:
+        name: UNIVERSES 中的精确名称。
+        start: 需要的第一天，包含因子预热。
+        end: 需要的最后一天。永续的池日线还没写到的日期没有成分；股票的池（含 xyz）
+            沿用最近的成分。
+
+    Returns:
+        每日成分，包含历史上后来退市的标的。
+
+    Raises:
+        ValueError: 池名不存在。
+    """
+    if name not in UNIVERSES:
+        raise ValueError(
+            f"unknown universe {name!r}; available: {', '.join(UNIVERSES)}"
+        )
+    pool = UNIVERSES[name]
+    reader = store.R2Store()
+    index = store.load_index(reader)
+    series = index[pool.series]
+    if pool.series == XYZ_PERPS:
+        return _xyz_stocks(series, index[US_STOCKS], start, end)
+    stocks = series.market.kind is InstrumentKind.STOCK
+    coins = list(series.coins)
+    if stocks:
+        # 截面因子比的是公司：ETF 不和个股一起排
+        profile = store.read_parquet(
+            reader, f"profile/{series.venue}.parquet", columns=["symbol", "isEtf"]
+        )
+        etfs = set(profile.filter("isEtf")["symbol"])
+        coins = [c for c in coins if c not in etfs]
+    first = min(lo for lo, _ in series.coins.values())
+    until = datetime.combine(end.date(), datetime.min.time()) - _DAY
+    daily = store.read_series(
+        series,
+        coins=coins,
+        start=first,
+        end_exclusive=until,
+        reader=reader,
+        columns=["close", "volume"],
+        clean=trading_days if stocks else None,
+    )
+    members = calculate_members(daily, name)
+    if not stocks:
+        members = members.filter(
+            pl.col("coin").is_in([c for c, lev in series.leverage.items() if lev > 1])
+        )
+    by_day = {
+        day: frozenset(series.market.instrument(coin).id for coin in held)
+        for day, held in members.group_by("date").agg("coin").iter_rows()
+    }
+    if stocks and by_day:
+        by_day = _every_day(by_day, end.date())
+    return Universe(
+        {day: ids for day, ids in by_day.items() if start.date() <= day <= end.date()}
+    )
+
+
+def _every_day(
+    members: dict[date, frozenset[str]], last: date
+) -> dict[date, frozenset[str]]:
+    """只有交易日算出的成分 → 首个生效日到 ``last`` 的每一天，没算的日子沿用前一天。"""
+    day, current, filled = min(members), frozenset[str](), {}
+    while day <= last:
+        current = members.get(day, current)
+        filled[day] = current
+        day += _DAY
+    return filled
+
+
+def trading_days(file: pl.DataFrame) -> pl.DataFrame:
+    """一个股票年份文件去掉非交易日的行。
+
+    FMP 在休市日也给少数代码返回行（2024 年港股 0.45%，多在港股假期当天的约 200 只）：
+    留着的话那几天的截面只有一两百只。一天里有行情的代码数不到这一年常态的一半，就不是
+    交易日。
+    """
+    listed = pl.len().over("datetime")
+    return file.filter(listed * 2 >= listed.median())
+
+
+def _xyz_stocks(
+    series: store.Series, stocks: store.Series, start: datetime, end: datetime
+) -> Universe:
+    """xyz 上标的是美股的永续，每天的成分：那只股票有日线两天之后算起，不排名。
+
+    只看 index 里 xyz 的挂牌表和各只股票日线的起止，不读文件。成分是今天 xyz 的名单：
+    xyz 上线之前的日期也按它算，所以长历史回测用的是事后挑出来的股票。只能逐仓的（杠杆
+    1）也在内：xyz 上的股票大多如此，照别的池那样去掉就只剩十来只。
+    """
+    spans = {
+        series.market.instrument(coin).id: stocks.coins[xyz_stock(coin)[0]]
+        for coin in series.leverage
+    }
+    # 日线采到哪天：还在交易的股票末根都是它，沿用到 ``end``（同股票池的周末、休市日；周一的
+    # 小时线比周一的日线早到一天）；末根更早的是停牌或退市，过两天出池
+    latest = max(hi for _, hi in spans.values())
+    return Universe(
+        {
+            day: frozenset(
+                iid
+                for iid, (lo, hi) in spans.items()
+                if (lo + _LAG).date() <= day
+                and (hi == latest or day <= (hi + _LAG).date())
+            )
+            for day in (
+                start.date() + i * _DAY
+                for i in range((end.date() - start.date()).days + 1)
+            )
+        }
+    )
+
+
+def calculate_members(daily: pl.DataFrame, name: str) -> pl.DataFrame:
+    """完整历史日线 → 每日成分；首次按原边界，此后进入收紧、退出放宽。
+
+    成交额需要 30 根日线（股票是 30 个交易日）。同分按 coin 排序。
+    成分有状态，输入必须从历史起点开始，不可按调用方窗口重新初始化。
+    """
+    frame = (
+        daily.sort("coin", "datetime")
+        .with_columns(
+            (pl.col("close") * pl.col("volume"))
+            .rolling_mean(30)
+            .over("coin")
+            .alias("adv")
+        )
+        .sort("datetime", "coin")
+    )
+    pool = UNIVERSES[name]
+    buffer = _COUNT_BUFFER if pool.by_count else BUFFER
+    previous: set[str] | None = None
+    rows = []
+    for day in frame.partition_by("datetime", maintain_order=True):
+        effective = (day["datetime"][0] + _LAG).date()
+        sample = day.filter(pl.col("adv").is_finite())
+        if sample.is_empty() and previous is None:
+            continue  # 尚无合格候选，不能提前消耗首次建池。
+        margin = (
+            0
+            if previous is None
+            else pl.when(pl.col("coin").is_in(previous)).then(buffer).otherwise(-buffer)
+        )
+        # 用整数比较，避免浮点分位在边界上误剔除。
+        rank = pl.col("adv").rank("ordinal", descending=True)
+        bound = (
+            pool.top * (100 + margin)
+            if pool.by_count
+            else (pool.top + margin) * pl.len()
+        )
+        sample = sample.filter(rank * 100 <= bound)
+        previous = set(sample["coin"])
+        rows.extend((effective, coin) for coin in sample["coin"])
+    return pl.DataFrame(rows, schema={"date": pl.Date, "coin": pl.String}, orient="row")

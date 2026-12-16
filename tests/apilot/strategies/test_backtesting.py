@@ -1,0 +1,319 @@
+"""BacktestEngine 的预热窗口与成本记账。"""
+
+from datetime import datetime, timedelta
+from typing import ClassVar
+
+import numpy as np
+import polars as pl
+import pytest
+from apilot.constant import DEFAULT_WARMUP_BARS, Interval
+from apilot.datafeed.universe import Universe
+from apilot.models import BarData
+from apilot.strategies.backtest import BacktestEngine
+from apilot.strategies.strategy import Strategy
+
+SYM = "BTC-USDC-PERP"
+OTHER = "ETH-USDC-PERP"
+DAY0 = datetime(2024, 1, 1)
+
+
+class WarmupHistoryStrategy(Strategy):
+    """凑满 3 根历史才开仓：start 前的预热 bar 让正式首根即可交易。"""
+
+    def on_data(self, bars: dict[str, BarData]) -> None:
+        if np.isnan(self.get_values("close", 3, SYM)).any():
+            return
+        if self.get_pos(SYM) == 0:
+            self.rebalance({SYM: 0.5})
+
+
+def test_warmup_bars_before_start_do_not_enter_daily_results(run_backtest):
+    """start 前数据只建历史，资金曲线和统计从用户回测 start 开始。"""
+    df = pl.DataFrame(
+        {
+            "datetime": [DAY0 + timedelta(days=i) for i in range(7)],
+            "instrument_id": [SYM] * 7,
+            "close": [100.0 + i for i in range(7)],
+        }
+    )
+    start = DAY0 + timedelta(days=2)
+    engine = run_backtest(df, Interval.DAILY, WarmupHistoryStrategy, start=start)
+
+    assert engine.daily_df["date"].to_list() == [
+        (start + timedelta(days=i)).date() for i in range(5)
+    ]
+    # 预热期不回调策略：唯一一笔成交落在正式首根 bar，之后持仓不动
+    assert [t.datetime for t in engine.trades] == [start]
+
+
+class _Idle(Strategy):
+    def on_data(self, bars: dict[str, BarData]) -> None:
+        pass
+
+
+def test_benchmark_holds_previous_members_equal_weight_from_start(run_backtest):
+    """基准从 start 起为 1，每段按上一根的池子成分等权：预热期涨幅和刚退池成分的暴跌都不算。"""
+    df = pl.DataFrame(
+        {
+            "datetime": [DAY0 + timedelta(days=i) for i in range(4) for _ in "ab"],
+            "instrument_id": [SYM, OTHER] * 4,
+            "close": [50.0, 100.0, 100.0, 100.0, 110.0, 100.0, 121.0, 50.0],
+        }
+    )
+    days = [(DAY0 + timedelta(days=i)).date() for i in range(4)]
+    engine = run_backtest(
+        df,
+        Interval.DAILY,
+        _Idle,
+        start=DAY0 + timedelta(days=1),
+        universe=Universe(
+            {
+                days[1]: frozenset({SYM, OTHER}),
+                days[2]: frozenset({SYM}),
+                days[3]: frozenset({SYM, OTHER}),
+            }
+        ),
+    )
+
+    assert engine.daily_df["benchmark"].to_list() == pytest.approx([1, 1.05, 1.155])
+    assert engine.stats["benchmark_return"] == pytest.approx(0.155)
+
+
+def test_stock_weekend_position_exits_at_the_next_session(run_backtest):
+    """周五买入、下个交易日卖出：中间的周末和周一假期不能用周五的价格平仓。"""
+    stock = "AAPL-USD-STOCK"
+    friday, tuesday = datetime(2024, 8, 30), datetime(2024, 9, 3)
+    df = pl.DataFrame(
+        {
+            "datetime": [friday, tuesday],
+            "instrument_id": [stock, stock],
+            "close": [100.0, 90.0],
+        }
+    )
+
+    class HoldWeekend(Strategy):
+        def on_data(self, bars):
+            self.rebalance({stock: 1.0} if bars[stock].datetime.weekday() == 4 else {})
+
+    engine = run_backtest(df, Interval.DAILY, HoldWeekend, friction_rate=0.0)
+    assert [trade.datetime for trade in engine.trades] == [friday, tuesday]
+    assert engine.daily_df["date"].to_list() == [friday.date(), tuesday.date()]
+    assert engine.stats["total_return"] == -0.1
+
+
+def test_replay_stops_at_end(run_backtest):
+    """``end`` 之后有数据也不回放：扩窗只往前多取预热，后面只多载 ``end`` 那一根。"""
+    df = pl.DataFrame(
+        {
+            "datetime": [DAY0 + timedelta(days=i) for i in range(30)],
+            "instrument_id": [SYM] * 30,
+            "close": [100.0] * 30,
+        }
+    )
+
+    class Idle(Strategy):
+        def on_data(self, bars):
+            pass
+
+    end = DAY0 + timedelta(days=5)
+    engine = run_backtest(df, Interval.DAILY, Idle, end=end)
+    assert engine.daily_df["date"][-1] == end.date()
+
+
+def test_stock_history_fills_the_lookback_at_the_first_bar(run_backtest):
+    """股票周末没有 bar：预热按 366 个日历日取的话只有约 260 根，回测第一根
+    get_values 取满上限前面是 NaN。实盘用同一个换算（``bars_span``）。"""
+    stock = "AAPL-USD-STOCK"
+    days = [datetime(2022, 1, 3) + timedelta(days=i) for i in range(735)]
+    weekdays = [d for d in days if d.weekday() < 5]
+    df = pl.DataFrame(
+        {
+            "datetime": weekdays,
+            "instrument_id": [stock] * len(weekdays),
+            "close": [100.0] * len(weekdays),
+        }
+    )
+
+    class Probe(Strategy):
+        first: ClassVar[list[np.ndarray]] = []
+
+        def on_data(self, bars):
+            if not self.first:
+                self.first.append(self.get_values("close", DEFAULT_WARMUP_BARS, stock))
+
+    run_backtest(df, Interval.DAILY, Probe, start=datetime(2024, 1, 2))
+    assert not np.isnan(Probe.first[0]).any()
+
+
+class TestFundingSettlement:
+    """永续持仓按小时资金费结算：多头付、空头收，结算次数由 bar 覆盖的整点数决定。"""
+
+    @staticmethod
+    def _run(
+        run_backtest,
+        interval: Interval,
+        n_bars: int,
+        weight: float,
+        rate: float | None,
+        missing: tuple[int, ...] = (),
+        friction_rate: float = 0.0,
+        filled: bool = True,
+    ) -> BacktestEngine:
+        """价格恒为 100，首根 bar 收盘按 weight 建仓后一直持有；``missing`` 的槽位 SYM
+        没有 bar，``filled`` 时 OTHER 有、SYM 沿用上一根。"""
+        slots = [i for i in range(n_bars) if i not in missing]
+        others = list(missing) if filled else []
+        rows = len(slots) + len(others)
+        df = pl.DataFrame(
+            {
+                "datetime": [DAY0 + interval.step * i for i in [*slots, *others]],
+                "instrument_id": [SYM] * len(slots) + [OTHER] * len(others),
+                "close": [100.0] * rows,
+                "funding_rate": pl.Series([rate] * rows, dtype=pl.Float64),
+            }
+        )
+
+        class HoldFromFirstBar(Strategy):
+            def on_data(self, bars: dict[str, BarData]) -> None:
+                if self.get_pos(SYM) == 0:
+                    self.rebalance({SYM: weight})
+
+        return run_backtest(df, interval, HoldFromFirstBar, friction_rate=friction_rate)
+
+    @pytest.mark.parametrize(
+        ("interval", "n_bars", "weight", "hours"),
+        [
+            # 1h bar 一根结一次
+            (Interval.HOUR, 3, 1.0, 2),
+            # 4h bar 的费率是 4 次结算的均值，一根结 4 小时
+            (Interval.HOUR4, 3, 1.0, 8),
+            # 空头收资金费
+            (Interval.HOUR, 3, -1.0, 2),
+        ],
+    )
+    def test_perp_position_settles_hourly_funding(
+        self, run_backtest, interval: Interval, n_bars: int, weight: float, hours: int
+    ) -> None:
+        engine = self._run(run_backtest, interval, n_bars, weight, rate=0.0001)
+
+        # 100 个 @100 名义 10000，小时费率 0.0001 → 每小时 1 USD
+        expected = -weight * hours
+        assert engine.funding_pnl == pytest.approx(expected)
+        assert engine.daily_df["balance"][-1] == pytest.approx(10_000.0 + expected)
+        assert engine.stats["funding_return"] == pytest.approx(expected / 10_000.0)
+
+    def test_missing_funding_rate_settles_nothing(self, run_backtest) -> None:
+        """现货和没有费率数据的 bar 不结算，也不报错。"""
+        engine = self._run(run_backtest, Interval.HOUR, 3, 1.0, rate=None)
+
+        assert engine.funding_pnl == 0.0
+        assert engine.stats["funding_return"] == 0.0
+
+    def test_binance_rate_settles_where_hyperliquid_has_none(
+        self, run_backtest
+    ) -> None:
+        """Hyperliquid 的资金费 2023-05 才有：之前的年份按 Binance 的结算，不然偏多的
+        策略白赚这几年的资金费；两家都有时按 Hyperliquid 的。"""
+        df = pl.DataFrame(
+            {
+                "datetime": [DAY0 + Interval.HOUR.step * i for i in range(4)],
+                "instrument_id": [SYM] * 4,
+                "close": [100.0] * 4,
+                "funding_rate": pl.Series([None, None, 1e-4, 1e-4], dtype=pl.Float64),
+                "binance_funding_rate": [3e-4] * 4,
+            }
+        )
+
+        class Hold(Strategy):
+            def on_data(self, bars: dict[str, BarData]) -> None:
+                if self.get_pos(SYM) == 0:
+                    self.rebalance({SYM: 1.0})
+
+        engine = run_backtest(df, Interval.HOUR, Hold)
+
+        # 01:00 按 Binance 3 USD，02:00、03:00 按 Hyperliquid 各 1 USD
+        assert engine.funding_pnl == pytest.approx(-5.0)
+
+    def test_composite_perp_settles_binance_funding_first(self, run_backtest) -> None:
+        """综合标的的 K 线 Binance 优先，资金费也是：两家都有时按 Binance 结算，没上
+        Binance 的时段才用 Hyperliquid 的。"""
+        composite = "PEPE-USD-PERP"
+        df = pl.DataFrame(
+            {
+                "datetime": [DAY0 + Interval.HOUR.step * i for i in range(4)],
+                "instrument_id": [composite] * 4,
+                "close": [100.0] * 4,
+                "funding_rate": [1e-4] * 4,
+                "binance_funding_rate": pl.Series(
+                    [3e-4, 3e-4, None, None], dtype=pl.Float64
+                ),
+            }
+        )
+
+        class Hold(Strategy):
+            def on_data(self, bars: dict[str, BarData]) -> None:
+                if self.get_pos(composite) == 0:
+                    self.rebalance({composite: 1.0})
+
+        engine = run_backtest(df, Interval.HOUR, Hold)
+
+        # 01:00 按 Binance 3 USD，02:00、03:00 Binance 没有，按 Hyperliquid 各 1 USD
+        assert engine.funding_pnl == pytest.approx(-5.0)
+
+    def test_binance_settlement_is_not_charged_again_on_slots_without_bars(
+        self, run_backtest
+    ) -> None:
+        """Binance 的资金费是那根 bar 的结算合计：之后它缺 bar、别的标的有 bar 的槽位
+        沿用它的话，同一笔 8 小时结算会被扣好几次。"""
+        composite = "PEPE-USD-PERP"
+        df = pl.DataFrame(
+            {
+                "datetime": [DAY0 + Interval.HOUR.step * i for i in (0, 1, 4, 2, 3)],
+                "instrument_id": [composite] * 3 + [OTHER] * 2,
+                "close": [100.0] * 5,
+                "binance_funding_rate": [0.0, 3e-4, 0.0, 0.0, 0.0],
+            }
+        )
+
+        class Hold(Strategy):
+            def on_data(self, bars: dict[str, BarData]) -> None:
+                if self.get_pos(composite) == 0:
+                    self.rebalance({composite: 1.0})
+
+        engine = run_backtest(df, Interval.HOUR, Hold)
+
+        # 01:00 那笔 3 USD 只扣一次；02:00、03:00 它沿用上一根，不再扣
+        assert engine.funding_pnl == pytest.approx(-3.0)
+
+    @pytest.mark.parametrize("filled", [True, False])
+    def test_hour_without_bar_still_settles(self, run_backtest, filled: bool) -> None:
+        """它没有 bar 的那个小时资金费照样结算，不随同时加载了哪些标的而变：别的标的有
+        bar 时那一格费率沿用上一根；都没有 bar 时那个小时不在时间轴上，并进下一格结算。"""
+        engine = self._run(
+            run_backtest,
+            Interval.HOUR,
+            4,
+            1.0,
+            rate=0.0001,
+            missing=(2,),
+            filled=filled,
+        )
+
+        # 01:00、02:00、03:00 三个小时
+        assert engine.funding_pnl == pytest.approx(-3.0)
+
+    def test_daily_costs_add_back_to_price_pnl(self, run_backtest) -> None:
+        """日表的累计手续费与资金费加回权益，等于不扣成本的价格盈亏：价格不动时回到本金。"""
+        engine = self._run(
+            run_backtest, Interval.HOUR, 3, 1.0, rate=0.0001, friction_rate=0.0003
+        )
+
+        (trade,) = engine.trades
+        fee = float(trade.price * trade.quantity) * 0.0003
+        last = engine.daily_df.row(-1, named=True)
+        assert last["fees"] == pytest.approx(-fee)
+        assert last["funding"] == pytest.approx(engine.funding_pnl)
+        assert last["balance"] - last["fees"] - last["funding"] == pytest.approx(
+            10_000.0
+        )
+        assert engine.stats["fee_return"] == pytest.approx(-fee / 10_000.0)

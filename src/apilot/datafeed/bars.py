@@ -1,0 +1,1086 @@
+"""bar 加载：回测、因子检验与实盘只说"哪些标的、什么粒度、哪段时间、要哪些列"，
+来源与对齐由这里解析。
+
+列登记在 ``COLUMNS``：来自 index 里哪类 series（``Series.name``）、合成更粗粒度时怎么
+聚合、给模型看的说明。OD 里有但没登记的列不进 bar。
+
+来源：K 线列每个标的各自选——能整除目标粒度的来源里取最粗的一个（原生粒度天然最粗），
+不上采样；其余列取与 K 线行所在（``rows_of``）同市场（``venue/market``）的那条 series，
+市场里没有这类数据的标的（现货没有资金费率）这些列为空。交易日历不同的市场
+（``_CALENDARS``）时间轴对不上，不能混在一起。
+
+股票行情存的是未复权价，读的时候按拆股表换算到今天的股数口径，不含分红；FMP 在非交易日
+给的零星日线在这里去掉。美股另有小时线，含盘前、盘后与夜盘（``session_day``）。
+
+Hyperliquid 永续的行情都读统一行情（K 线 Binance 优先、Hyperliquid 补位，历史比
+Hyperliquid 长；资金费两家各一列；持仓量、多空比与现货是 Binance 的），按真实币名读、
+换算回 Hyperliquid 的合约单位；挂牌、退市和杠杆仍按 Hyperliquid。Hyperliquid 已下架的，
+统一行情里之后的行不要。
+
+对齐只有一条规则（防未来函数）：每行数据有"可用时刻"——区间型 series（K 线、OI）的
+时间戳是区间开盘，收盘才可用；时点型 series（资金费率）的时间戳就是结算时刻。目标粒度的
+一根 bar ``[t, t+粒度)`` 只收可用时刻落在 ``(t, t+粒度]`` 的行，按登记的方式聚合。K 线行
+是 bar 的骨架，其余列按标的与时间接上去。
+
+扩展因子表（``store`` 里的约定）的列写成 ``表名.列名``，读行情所在市场（``rows_of``）的
+那张表；市场里没有这张表的标的这些列为空。表的行是状态、只存变化，整段历史从头读起，
+每根 bar 取 ``datetime`` 不晚于 bar 开盘的最后一行：bar 的时间戳不是收盘时刻（美股日线
+标在零点、收盘在当天 21:00 UTC），盘后发布的数据不能进当天那根。
+
+实盘与回测读同一份 OD，采集器是唯一写端。实盘多一个前提：要读的每条行情 series 都已经
+采到决策 bar 收盘（``Series.synced_until``），没采到就抛 ``DataNotReadyError`` 等下一轮；
+扩展因子表不看采到哪，用采集器最近一轮算出的。
+"""
+
+from __future__ import annotations
+
+import io
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from math import ceil
+
+import numpy as np
+import polars as pl
+
+from apilot.constant import InstrumentKind, Interval
+from apilot.datafeed import store
+from apilot.datafeed.universe import (
+    HYPERLIQUID_PERPS,
+    RESEARCH_SUFFIX,
+    UNIVERSES,
+    US_STOCKS,
+    XYZ_PERPS,
+    Universe,
+    is_research,
+    resolve_universe,
+    trading_days,
+    xyz_stock,
+)
+
+#: series 的 venue → 它按哪个交易所的日历出 bar；不在表里的全年无休
+_CALENDARS = {"xyz": "us", "us": "us", "hk": "hk", "cn": "cn"}
+# 时间戳就是可用时刻的 series；其余 series 的时间戳是区间开盘，收盘才可用
+_POINT_SERIES = frozenset({"funding"})
+#: Hyperliquid 永续的 K 线 → 它的行实际读的统一行情；其余各类行情读统一行情那个市场的
+UNIFIED = {
+    "kline/1h/hyperliquid": "kline/1h/crypto",
+    "kline/1d/hyperliquid": "kline/1d/crypto",
+}
+#: xyz 永续没有自己的行，K 线读美股里同名代码的（``xyz_stock``）。index 里只有日线这条
+#: 记着挂牌表，小时线这条由 ``load_index`` 照它补上
+XYZ_ROWS = {XYZ_PERPS: US_STOCKS, "kline/1h/xyz": "kline/1h/us"}
+#: 美股一个交易日的成交从前一天美东 20 点起：SIP 2026-12-06 起有夜盘（21 点到次日 4 点），
+#: 之前 20 点到 4 点没有成交
+US_EASTERN = "America/New_York"
+US_OVERNIGHT = timedelta(hours=4)
+#: 只用来合成统一行情的原始来源：它的 coin 不是能回测、能交易的标的
+_SOURCE_ONLY = "binance"
+#: 结算永续持仓的费率列。Hyperliquid 永续按这个顺序取第一个有值的：它自己的，还没有
+#: 资金费的年份（2023-05 之前）用 Binance 的；综合标的反过来，同它的 K 线一样 Binance
+#: 优先。见 ``funding_shares``
+FUNDING_COLUMNS = ("funding_rate", "binance_funding_rate")
+#: 换算合约单位时，价格类的列乘以一个合约是多少枚币，数量类的除以它
+PRICE_COLUMNS = ("open", "high", "low", "close", "vwap", "spot_close")
+AMOUNT_COLUMNS = (
+    "volume",
+    "taker_buy_volume",
+    "open_interest",
+    "spot_volume",
+    "spot_taker_buy_volume",
+)
+_TICK = timedelta(microseconds=1)
+_EPOCH = datetime(1970, 1, 1)
+
+_AGGREGATIONS: dict[str, Callable[[str], pl.Expr]] = {
+    "first": lambda c: pl.col(c).first(),
+    "max": lambda c: pl.col(c).max(),
+    "min": lambda c: pl.col(c).min(),
+    "last": lambda c: pl.col(c).drop_nulls().last(),
+    # 来源没有这列（Hyperliquid 补位时段的主动买入量、xyz 的成交笔数）时仍为空，不是 0
+    "sum": lambda c: pl.when(pl.col(c).is_not_null().any()).then(pl.col(c).sum()),
+    "mean": lambda c: pl.col(c).mean(),
+    # 按成交量加权；两个均值取自同一批非空行，来源没有这列时仍为空而不是 0
+    "volume_weighted": lambda c: (
+        (pl.col(c) * pl.col("volume")).mean()
+        / pl.col("volume").filter(pl.col(c).is_not_null()).mean()
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Column:
+    """一个可进 bar 的列。
+
+    Attributes:
+        series: 来自 index 里哪类 series（``Series.name``）。
+        agg: 合成到更粗粒度的方式，``_AGGREGATIONS`` 的键。
+        description: 给模型看的一句说明。
+    """
+
+    series: str
+    agg: str
+    description: str
+
+
+COLUMNS: dict[str, Column] = {
+    "open": Column("kline", "first", "Open price."),
+    "high": Column("kline", "max", "Highest price."),
+    "low": Column("kline", "min", "Lowest price."),
+    "close": Column("kline", "last", "Close price; orders fill at it."),
+    "volume": Column(
+        "kline",
+        "sum",
+        "Traded volume in base units. A US stock daily bar has everything traded "
+        "from the previous close to this close, pre-market, after-hours and "
+        "overnight included.",
+    ),
+    "trade_count": Column(
+        "kline", "sum", "Number of trades, over the same span as volume."
+    ),
+    "vwap": Column(
+        "kline",
+        "volume_weighted",
+        "Volume-weighted average price. A US stock daily bar: regular session only.",
+    ),
+    "taker_buy_volume": Column(
+        "kline", "sum", "Volume bought by takers (market buy orders) in base units."
+    ),
+    "funding_rate": Column(
+        "funding",
+        "mean",
+        "Hyperliquid hourly rate, mean within the bar. Longs pay if positive.",
+    ),
+    "premium": Column(
+        "funding",
+        "mean",
+        "Hourly premium of the perp over the oracle price that funding is "
+        "computed from; aggregated like funding_rate.",
+    ),
+    # Binance 几小时结算一次：按 bar 求和才不受 bar 里有几行影响，结算的那一根才有值
+    "binance_funding_rate": Column(
+        "funding",
+        "sum",
+        "Binance funding, sum within the bar. Longs pay if positive.",
+    ),
+    "open_interest": Column(
+        "oi",
+        "last",
+        "Open interest on Binance at bar close in base units; NaN where the "
+        "hourly snapshot is missing.",
+    ),
+    "top_account_ratio": Column(
+        "oi",
+        "last",
+        "Long/short ratio by account count among the top 20% of Binance traders "
+        "by margin balance, at bar close.",
+    ),
+    "top_position_ratio": Column(
+        "oi",
+        "last",
+        "Long/short ratio by position size among the top 20% of Binance traders "
+        "by margin balance, at bar close.",
+    ),
+    "account_ratio": Column(
+        "oi",
+        "last",
+        "Long/short ratio by account count among all Binance traders, at bar close.",
+    ),
+    # 现货不当标的，只给同一个币的永续作参照
+    "spot_close": Column(
+        "spot",
+        "last",
+        "Close price on Binance spot, USDT pair.",
+    ),
+    "spot_volume": Column(
+        "spot",
+        "sum",
+        "Volume traded on Binance spot in base units, summed over the USD "
+        "stablecoin pairs (USDT, USDC, FDUSD, BUSD, TUSD, USD1).",
+    ),
+    "spot_taker_buy_volume": Column(
+        "spot",
+        "sum",
+        "Binance spot volume bought by takers (market buy orders) in base units, "
+        "summed over the same pairs as spot_volume.",
+    ),
+}
+#: 行情类 series（``Series.name``）；index 里其余的是扩展因子表
+MARKET_SERIES = frozenset(c.series for c in COLUMNS.values())
+#: 每根 bar 都带的列；其余登记列按需加载
+BASE_COLUMNS: tuple[str, ...] = ("open", "high", "low", "close", "volume")
+#: 按求和聚合的列：没有新 bar 的槽位这些列为 0，其余列沿用上一根
+FLOW_COLUMNS = frozenset(c for c, col in COLUMNS.items() if col.agg == "sum")
+
+
+class DataNotReadyError(Exception):
+    """实盘：采集器还没把决策 bar 要用的数据写进 OD。每个周期刚过的头几分钟都会遇到，
+    下一轮轮询重试。"""
+
+
+@dataclass(frozen=True)
+class Bars:
+    """一次加载的结果。
+
+    Attributes:
+        df: bars（naive UTC ``datetime`` + ``instrument_id`` + 各列，Float64）。
+        delisted_at: 来源标记已退市、且窗口里有 bar 的标的 → 它在来源里最后一根 bar
+            的时间（naive UTC）。只有被标记的才算退市：冷门币没成交导致的停更、加载
+            窗口尾部缺 bar 都不是。
+        universe: 动态池的每日成分；固定列表为 None，df 保留池外的预热历史。
+        leverage: 标的 → 开仓用的杠杆（``Market.leverage``）。
+    """
+
+    df: pl.DataFrame
+    delisted_at: dict[str, datetime]
+    universe: Universe | None = None
+    leverage: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Panel:
+    """bar 长表在 [时间槽, 标的] 上的坐标：只记行号，值留在长表里。
+
+    时间槽是至少一个标的有 bar 的时刻。同一张索引两种读法：缺 bar 沿用上一根
+    （``carried``），持有几槽的收益（``forward_return``）。
+    例如 BTC 在 01:00 缺 bar::
+
+        行 0  00:00  BTC          row    BTC  ETH
+        行 1  00:00  ETH          槽 0     0    1
+        行 2  01:00  ETH          槽 1     0    2    ← 行 0 在槽 0：BTC 这格是沿用的
+        行 3  02:00  BTC          槽 2     3    4
+        行 4  02:00  ETH
+
+    Attributes:
+        dts: 时间轴，升序。
+        instrument_ids: 列。
+        slot: 每行所在的时间槽。
+        col: 每行所在的列。
+        row: [时间槽, 标的] → 到这一槽为止这个标的最后一根 bar 的行号；上市前为 -1。
+        stale: [时间槽, 标的]：已经上市、这一槽却没有 bar，值是沿用的。
+    """
+
+    dts: pl.Series
+    instrument_ids: list[str]
+    slot: np.ndarray
+    col: np.ndarray
+    row: np.ndarray
+    stale: np.ndarray
+
+    @classmethod
+    def of(cls, frame: pl.DataFrame, instrument_ids: list[str]) -> Panel:
+        """给 bar 长表建索引。
+
+        Args:
+            frame: bar 长表，行序不限。
+            instrument_ids: 列的顺序，含 ``frame`` 里的全部标的。
+
+        Raises:
+            ValueError: 同一标的同一时刻不止一行。
+        """
+        dts = frame["datetime"].unique().sort()
+        slot = (frame["datetime"].rank("dense") - 1).cast(pl.Int32).to_numpy()
+        col = (
+            frame["instrument_id"]
+            .replace_strict(
+                {iid: j for j, iid in enumerate(instrument_ids)}, return_dtype=pl.Int32
+            )
+            .to_numpy()
+        )
+        own = np.full((len(dts), len(instrument_ids)), -1, dtype=np.int32)
+        own[slot, col] = np.arange(len(frame), dtype=np.int32)
+        if np.count_nonzero(own >= 0) < len(frame):
+            raise ValueError("bars need one row per (datetime, instrument_id)")
+        # 每格沿用的 bar 所在的槽：到这一槽为止这个标的最后一个有行的槽
+        source = np.where(own >= 0, np.arange(len(dts), dtype=np.int32)[:, None], -1)
+        np.maximum.accumulate(source, axis=0, out=source)
+        row = own[source, np.arange(len(instrument_ids))]
+        row[source < 0] = -1
+        return cls(dts, instrument_ids, slot, col, row, (own < 0) & (source >= 0))
+
+    def carried(
+        self,
+        values: np.ndarray,
+        slots: int | slice = slice(None),
+        cols: int | slice = slice(None),
+        *,
+        flow: bool = False,
+    ) -> np.ndarray:
+        """[slots, cols]：沿用到这一槽为止最后一根 bar 的值，上市前为 NaN。
+
+        Args:
+            values: 长表的一列，与行同序。
+            slots: 时间槽，一个或一段。
+            cols: 标的列，一个或一段。
+            flow: 按求和聚合的列：沿用的格子没有这一份流量，记 0；来源本来就没有这列的
+                （xyz 的成交笔数、没上 Binance 的币的 Binance 资金费）仍为 NaN。
+        """
+        row = self.row[slots, cols]
+        carried = values[row]
+        carried[row < 0] = np.nan
+        if flow:
+            carried[self.stale[slots, cols] & ~np.isnan(carried)] = 0.0
+        return carried
+
+    def forward_return(self, close: np.ndarray, bars: int) -> np.ndarray:
+        """每行持有 ``bars`` 个时间槽的收益；那一槽这个标的没有 bar 或超出时间轴为 NaN。
+
+        Args:
+            close: 长表的收盘价，与行同序。
+            bars: 按全池时间轴数的槽数，单个标的缺的 bar 也算。
+
+        Returns:
+            与行同序。
+        """
+        target = self.slot + bars
+        inside = target < len(self.dts)
+        later = self.row[np.where(inside, target, 0), self.col]
+        returns = close[later]
+        returns /= close
+        returns -= 1
+        returns[~inside | (self.slot[later] != target)] = np.nan
+        return returns
+
+
+def funding_shares(panel: Panel, frame: pl.DataFrame) -> np.ndarray:
+    """[时间槽, 标的] 这一槽结算的资金费，占名义额，多头付为正；没有费率的为 NaN。
+
+    回测逐槽扣、因子检验的多空组合累加，规则只有这一份。每个标的按 ``FUNDING_COLUMNS``
+    的顺序取第一个有值的费率列，综合标的反过来。小时费率（bar 内均值）乘离
+    上一槽的实际时长：所有标的都没有 bar 的时刻不在时间轴上，那几个小时并进下一槽结算。
+    这个标的缺 bar、别的标的有 bar 的槽位，小时费率沿用上一根、结算合计记 0；真实 bar
+    上缺费率不结算，现货没有费率。
+
+    Args:
+        panel: ``frame`` 的坐标。
+        frame: 含 ``FUNDING_COLUMNS`` 的 bar 长表。
+    """
+    hours = panel.dts.diff().dt.total_seconds().to_numpy()[:, None] / 3600
+    rates = []
+    for column in FUNDING_COLUMNS:
+        flow = column in FLOW_COLUMNS
+        rate = panel.carried(frame[column].to_numpy(), flow=flow)
+        if not flow:
+            rate *= hours
+        rates.append(rate)
+    # 合进第一列，不另起整张矩阵：综合标的第二列有值就用它，其余标的第一列缺值才用
+    first, second = rates
+    research = np.array([is_research(iid) for iid in panel.instrument_ids])
+    np.copyto(
+        first, second, where=np.where(research, ~np.isnan(second), np.isnan(first))
+    )
+    return first
+
+
+#: Binance 合约代码里表示「多少枚」的前缀，长的在前
+_BINANCE_PREFIXES = (("1000000", 1_000_000), ("1000", 1000), ("1M", 1_000_000))
+#: 去掉前缀后和 Binance 另一个合约同名、其实是另一个币的：保留原名，不换算。
+#: 1000000BOB（2025-06 上市）与 BOB（2025-11 上市）按 1 枚折算价格差 50 万倍
+_BINANCE_AS_IS = frozenset({"1000000BOB"})
+
+
+def binance_coin(name: str) -> tuple[str, int]:
+    """Binance 的 coin → (真实币名, 一个合约单位是多少枚)。"""
+    if name in _BINANCE_AS_IS:
+        return name, 1
+    for prefix, multiplier in _BINANCE_PREFIXES:
+        if name.startswith(prefix) and len(name) > len(prefix):
+            return name[len(prefix) :], multiplier
+    return name, 1
+
+
+def hyperliquid_coin(name: str) -> tuple[str, int]:
+    """Hyperliquid 的 coin → (真实币名, 一个合约单位是多少枚)：小写 k 开头是 1000 枚。"""
+    return (name[1:], 1000) if name.startswith("k") else (name, 1)
+
+
+def to_hyperliquid(
+    instruments: list[str], index: Mapping[str, store.Series] | None = None
+) -> list[str]:
+    """实盘在 Hyperliquid 交易的标的：池换成它实盘用的池（``all_top80pct`` →
+    ``top80pct``，``us_top500`` → ``xyz``），综合标的换成同一个币在 Hyperliquid 的永续
+    （``PEPE-USD-PERP`` → ``kPEPE-USDC-PERP``），美股换成 xyz 上以它为标的的永续
+    （``AAPL-USD-STOCK`` → ``xyz:AAPL-USDC-PERP``），其余原样，顺序一一对应。
+
+    换的前后读的是同一份行情，只差合约单位；池的成分按各自的成交额排名，不一样。
+
+    Args:
+        instruments: 标的 id 或池名。
+        index: ``load_index`` 的结果；不给时有要换的标的才去读。
+
+    Raises:
+        LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续（港股、A 股都
+            没有）；参数是它的 id。
+    """
+    stock = f"-{InstrumentKind.STOCK}"
+    listed: dict[str, str] = {}
+    if any(is_research(i) for i in instruments):
+        index = index or load_index()
+        perps = index[HYPERLIQUID_PERPS]
+        listed |= {
+            hyperliquid_coin(coin)[0] + RESEARCH_SUFFIX: perps.market.instrument(
+                coin
+            ).id
+            for coin in perps.coins
+            if coin not in perps.delisted
+        }
+    if any(i.endswith(stock) for i in instruments):
+        index = index or load_index()
+        xyz, stocks = index[XYZ_PERPS], index[US_STOCKS]
+        listed |= {
+            stocks.market.instrument(xyz_stock(c)[0]).id: xyz.market.instrument(c).id
+            for c in xyz.coins
+        }
+    mapped = []
+    for instrument in instruments:
+        if instrument in UNIVERSES:
+            mapped.append(UNIVERSES[instrument].live or instrument)
+        elif instrument.endswith(stock) or is_research(instrument):
+            if instrument not in listed:
+                raise LookupError(instrument)
+            mapped.append(listed[instrument])
+        else:
+            mapped.append(instrument)
+    return mapped
+
+
+def load_index(full: dict[str, store.Series] | None = None) -> dict[str, store.Series]:
+    """回测与实盘读的 index：全部 series 去掉 Binance 的原始行情；xyz 永续没有自己的
+    行，美股的日线、小时线各给它一条（``XYZ_ROWS``）：``coins`` 按它的挂牌表补上，起止是
+    那条里同名代码的，那条里没有的代码不给。
+
+    Args:
+        full: 已读取的 index；省略时从 R2 读取。
+    """
+    if full is None:
+        full = store.load_index(store.R2Store())
+    index = {p: s for p, s in full.items() if s.venue != _SOURCE_ONLY}
+    if xyz := index.get(XYZ_PERPS):
+        for path, source in XYZ_ROWS.items():
+            if stocks := index.get(source):
+                index[path] = replace(
+                    xyz,
+                    path=path,
+                    interval=stocks.interval,
+                    coins={
+                        coin: stocks.coins[stock]
+                        for coin in xyz.leverage
+                        if (stock := xyz_stock(coin)[0]) in stocks.coins
+                    },
+                )
+    return index
+
+
+def _klines(index: Mapping[str, store.Series]) -> list[store.Series]:
+    return [s for s in index.values() if s.name == "kline"]
+
+
+def rows_of(
+    series: store.Series, coin: str, index: Mapping[str, store.Series]
+) -> tuple[store.Series, str, int]:
+    """一条 K 线 series 里一个 coin 的行实际从哪条 series 的哪个 coin 读，一个合约单位
+    是那边的几份：Hyperliquid 永续是统一行情（``kPEPE`` 是 1000 枚 PEPE），xyz 永续是
+    同粒度的美股行情（``xyz:SP500`` 是 10 份 SPY）。其余各类行情读这条 series 所在市场的
+    （``companion``），币名也是这里给的。"""
+    if series.path in UNIFIED:
+        return index[UNIFIED[series.path]], *hyperliquid_coin(coin)
+    if series.path in XYZ_ROWS:
+        return index[XYZ_ROWS[series.path]], *xyz_stock(coin)
+    return series, coin, 1
+
+
+def _pick_source(
+    instrument: str,
+    sources: list[store.Series],
+    interval: Interval,
+) -> tuple[store.Series, str]:
+    """一个标的选 K 线来源 → ``(series, coin)``。
+
+    Raises:
+        ValueError: 没有任何来源，或来源都给不了该粒度。
+    """
+    covering = [s for s in sources if instrument in s.instrument_ids]
+    if not covering:
+        raise ValueError(
+            f"no series covers instrument {instrument!r}; "
+            "use the ids returned by resolve_instruments"
+        )
+    step = interval.step
+    usable = [s for s in covering if not step % s.interval.step]
+    if not usable:
+        available = ", ".join(sorted(s.interval.value for s in covering))
+        raise ValueError(
+            f"no series provides interval {interval.value} for {instrument!r}; "
+            f"available intervals: {available}"
+        )
+    source = max(usable, key=lambda s: s.interval.step)
+    return source, source.instrument_ids[instrument]
+
+
+def companion(
+    rows: store.Series, name: str, index: Mapping[str, store.Series]
+) -> store.Series | None:
+    """与 K 线行所在的 series（``rows_of``）同市场的 ``name`` 类 series；市场里没有这类
+    数据时为 None。"""
+    return next(
+        (s for s in index.values() if s.name == name and s.venue == rows.venue),
+        None,
+    )
+
+
+def floor_time(ts: datetime, interval: Interval) -> datetime:
+    """``ts`` 所在那根 bar 的开盘时间（UTC 自然边界）。"""
+    return _EPOCH + (ts - _EPOCH) // interval.step * interval.step
+
+
+def resample(
+    df: pl.DataFrame, source: Interval, target: Interval, *, point: bool = False
+) -> pl.DataFrame:
+    """原始行按可用时刻合成到目标粒度（UTC 自然边界），按登记方式聚合。
+
+    ``point`` 表示时间戳就是可用时刻（资金费率），否则时间戳是区间开盘。桶内有行
+    就聚合，不要求根数齐全：源数据的洞只让对应的桶变成近似值，不会让它消失。收没
+    收盘是时间属性不是数据属性，由加载窗口保证。
+    """
+    if source is target and not point:
+        return df
+    columns = [c for c in df.columns if c in COLUMNS]
+    # 可用时刻落在 (t, t+粒度] 的行归 t
+    shift = -_TICK if point else source.step - _TICK
+    return (
+        df.sort("instrument_id", "datetime")
+        .group_by(
+            "instrument_id",
+            (pl.col("datetime") + shift).dt.truncate(target.value).alias("datetime"),
+            maintain_order=True,
+        )
+        .agg(_AGGREGATIONS[COLUMNS[c].agg](c) for c in columns)
+        .select("datetime", "instrument_id", *columns)
+    )
+
+
+def _served(klines: list[store.Series], interval: Interval) -> set[str]:
+    """有来源能给出 ``interval`` 粒度 K 线的标的。"""
+    return set().union(
+        *(s.instrument_ids for s in klines if not interval.step % s.interval.step)
+    )
+
+
+def klines_synced(
+    index: Mapping[str, store.Series],
+    instruments: list[str],
+    interval: Interval,
+    until: datetime,
+) -> bool:
+    """采集器是否已把这些标的的 K 线采到 ``until``（决策 bar 的收盘）。
+
+    轮询端开沙箱前用它判断：只看 K 线来源，策略另外用到的列在加载时再查。
+
+    Args:
+        index: ``load_index`` 的结果。
+        instruments: 同 ``load_bars``。
+        interval: 目标粒度。
+        until: 决策 bar 的收盘（naive UTC）。
+
+    Raises:
+        ValueError: 同 ``_pick_source``。
+    """
+    klines = _klines(index)
+    if len(instruments) == 1 and instruments[0] in UNIVERSES:
+        # 成分都出自池子排名用的那条日线；不用解析当日成分，来源是同一批
+        pool = index[UNIVERSES[instruments[0]].series]
+        klines = [s for s in klines if s.market == pool.market]
+        served = _served(klines, interval)
+        instruments = [iid for iid in pool.instrument_ids if iid in served]
+    return all(
+        rows_of(*_pick_source(iid, klines, interval), index)[0].synced(until)
+        for iid in instruments
+    )
+
+
+def _read(
+    series: store.Series,
+    coins: Mapping[str, str],
+    columns: list[str],
+    *,
+    start: datetime,
+    end_exclusive: datetime,
+) -> pl.DataFrame:
+    """一条 series 在 ``[start, end_exclusive)`` 内的原始行，coin 换成标的 id。
+
+    series 没有的列为空（xyz 没有成交笔数）。
+    """
+    present = [c for c in columns if c in series.columns]
+    rows = store.read_series(
+        series,
+        coins=coins.values(),
+        start=start,
+        end_exclusive=end_exclusive,
+        reader=store.R2Store(),
+        columns=present,
+        # 只对日线：小时线的清晨盘前、夜盘本来就只有少数代码成交
+        clean=trading_days
+        if series.market.kind is InstrumentKind.STOCK
+        and series.interval is Interval.DAILY
+        else None,
+    )
+    return rows.with_columns(
+        pl.col("coin").replace_strict({c: iid for iid, c in coins.items()}),
+        *(pl.lit(None, pl.Float64).alias(c) for c in columns if c not in present),
+    ).rename({"coin": "instrument_id"})
+
+
+def _split_adjusted(
+    rows: pl.DataFrame, series: store.Series, coins: Mapping[str, str]
+) -> pl.DataFrame:
+    """未复权的股票行情 → 今天的股数口径：一根 bar 所属的交易日之后每拆一次股，价格除以、
+    成交量乘以那次的比例。除权日当天的 bar 已经是拆股后的价，不动。日线标在交易日零点；
+    小时线标的是 UTC 时刻，按 ``session_day`` 换成交易日：冬令时前一天美东 19 点那根标在
+    除权日的 UTC 零点，还是拆股前的价。"""
+    raw = store.R2Store().get_bytes(f"splits/{series.venue}.parquet")
+    ids = {coin: iid for iid, coin in coins.items()}
+    splits = (
+        pl.read_parquet(io.BytesIO(raw))
+        .filter(pl.col("symbol").is_in(list(ids)))
+        .sort("date")
+        .select(
+            pl.col("symbol").replace_strict(ids).alias("instrument_id"),
+            pl.col("date").cast(pl.Datetime("us")).alias("_day"),
+            # 这一次和之后各次合计：1 股变成多少股
+            (pl.col("numerator") / pl.col("denominator"))
+            .cum_prod(reverse=True)
+            .over("symbol")
+            .alias("ratio"),
+        )
+    )
+    day = pl.col("datetime")
+    if series.interval is not Interval.DAILY:
+        day = session_day(day)
+    ratio = pl.col("ratio").fill_null(1.0)
+    return (
+        rows.with_columns(day.cast(pl.Datetime("us")).alias("_day"))
+        .sort("_day", "datetime")
+        .join_asof(
+            splits,
+            on="_day",
+            by="instrument_id",
+            strategy="forward",
+            allow_exact_matches=False,
+            check_sortedness=False,
+        )
+        .with_columns(
+            *(pl.col(c) / ratio for c in PRICE_COLUMNS if c in rows.columns),
+            *(pl.col(c) * ratio for c in AMOUNT_COLUMNS if c in rows.columns),
+        )
+        .drop("_day", "ratio")
+    )
+
+
+def session_day(ts: pl.Expr) -> pl.Expr:
+    """美股日内 bar 的时刻（naive UTC）→ 它所属的交易日（naive 零点）：前一天美东 20 点
+    起的夜盘算这一天。"""
+    local = ts.dt.replace_time_zone("UTC").dt.convert_time_zone(US_EASTERN)
+    return (local + US_OVERNIGHT).dt.date().cast(pl.Datetime("us"))
+
+
+def _read_rows(
+    series: store.Series,
+    coins: Mapping[str, str],
+    columns: list[str],
+    index: Mapping[str, store.Series],
+    kline: store.Series,
+    *,
+    start: datetime,
+    end_exclusive: datetime,
+) -> pl.DataFrame:
+    """``kline`` 上的标的在 ``series`` 里 ``[start, end_exclusive)`` 内的行。
+
+    ``series`` 是 K 线行所在的那条（``rows_of``）或与它同市场的另一类（``companion``），
+    ``coins`` 是标的 id → 它在 ``kline`` 里的 coin。股票按拆股换算。K 线行在别处的
+    （Hyperliquid 永续读统一行情，xyz 永续读同粒度的美股行情）：换算回 Hyperliquid 的合约单位
+    （``kPEPE`` 是 1000 枚 PEPE，``xyz:SP500`` 是 10 份 SPY），Hyperliquid 下架之后的
+    行不要——区间型到末根开盘为止，资金费到末根收盘那次结算为止。
+    """
+    sources = {iid: rows_of(kline, coin, index) for iid, coin in coins.items()}
+    names = {iid: name for iid, (_, name, _) in sources.items()}
+    rows = _read(series, names, columns, start=start, end_exclusive=end_exclusive)
+    if series.market.kind is InstrumentKind.STOCK:
+        rows = _split_adjusted(rows, series, names)
+    if next(iter(sources.values()))[0] is kline:
+        return rows
+    multiplier = pl.col("instrument_id").replace_strict(
+        {iid: float(units) for iid, (_, _, units) in sources.items()}
+    )
+    settles = kline.interval.step if series.name in _POINT_SERIES else timedelta(0)
+    delisted = {
+        iid: kline.coins[coin][1] + settles
+        for iid, coin in coins.items()
+        if coin in kline.delisted
+    }
+    return rows.with_columns(
+        *(pl.col(c) * multiplier for c in PRICE_COLUMNS if c in columns),
+        *(pl.col(c) / multiplier for c in AMOUNT_COLUMNS if c in columns),
+    ).filter(
+        pl.col("datetime")
+        <= pl.col("instrument_id").replace_strict(
+            delisted, default=datetime.max, return_dtype=pl.Datetime("us")
+        )
+    )
+
+
+def table_name(series: store.Series) -> str:
+    """扩展因子表在因子表达式里的名字：按标的接的是表名；不属于任何标的、接到所有标的
+    上的（宏观）带上国家，各国的同名表才分得开（``us_treasury``）。"""
+    return series.name if series.market else f"{series.venue}_{series.name}"
+
+
+def extra_tables(
+    index: Mapping[str, store.Series], venue: str
+) -> dict[str, store.Series]:
+    """行情在 ``venue`` 的标的能读的扩展因子表：表达式里的名字 → series。
+
+    以标的为主键的表按「市场 + 代码」对上，只给同一市场的标的（代码跨市场会重名：
+    ``BTC`` 既是币也是美股 ETF）；不属于任何标的的表接到所有标的上。
+
+    Raises:
+        ValueError: 同一个名字对上不止一张表。
+    """
+    found: dict[str, store.Series] = {}
+    for s in index.values():
+        if s.name in MARKET_SERIES or (s.market and s.venue != venue):
+            continue
+        name = table_name(s)
+        if name in found:
+            raise ValueError(f"table {name!r} has more than one series in {venue}")
+        found[name] = s
+    return found
+
+
+def _join_tables(
+    bars: pl.DataFrame,
+    tables: Mapping[str, list[str]],
+    rows: store.Series,
+    coins: Mapping[str, str],
+    index: Mapping[str, store.Series],
+    *,
+    end_exclusive: datetime,
+) -> pl.DataFrame:
+    """给 ``bars`` 接上扩展因子表的列 ``表名.列名``：每根 bar 取不晚于它开盘的最后一行。
+
+    Args:
+        bars: 已合成到目标粒度的一组标的。
+        tables: 表名 → 要的列。
+        rows: 这组标的的行情实际所在的 series（``rows_of``）：读它能读的表
+            （``extra_tables``）。
+        coins: 标的 id → 它在 ``rows`` 里的 coin。
+        index: ``load_index`` 的结果。
+        end_exclusive: 不含结束（naive UTC）。
+
+    Raises:
+        ValueError: 同名的表不止一张，或表里没有要的列。
+    """
+    available = extra_tables(index, rows.venue)
+    for table, cols in tables.items():
+        series = available.get(table)
+        if series is None:
+            bars = bars.with_columns(
+                pl.lit(None, pl.Float64).alias(f"{table}.{c}") for c in cols
+            )
+            continue
+        missing = [c for c in cols if c not in series.columns]
+        if missing:
+            raise ValueError(
+                f"table {table!r} has no columns {missing}; "
+                f"it has {list(series.columns)}"
+            )
+        # 不属于任何标的的表（宏观）每个时刻一行，接到每个标的上；其余按标的接
+        shared = series.market is None
+        # 状态只存变化：从头读，窗口前最后一次变化才接得上
+        values = store.read_series(
+            series,
+            coins=[store.GLOBAL] if shared else coins.values(),
+            start=_EPOCH,
+            end_exclusive=end_exclusive,
+            reader=store.R2Store(),
+            columns=cols,
+        ).rename({c: f"{table}.{c}" for c in cols})
+        if shared:
+            values = values.drop("coin")
+        else:
+            values = values.with_columns(
+                pl.col("coin").replace_strict({c: iid for iid, c in coins.items()})
+            ).rename({"coin": "instrument_id"})
+        bars = bars.sort("datetime").join_asof(
+            values.sort("datetime"),
+            on="datetime",
+            by=None if shared else "instrument_id",
+            strategy="backward",
+            check_sortedness=False,
+        )
+    return bars
+
+
+#: 分块合成的块长（月），块越短合成时的内存越省
+_CHUNK_MONTHS = 6
+
+
+def _chunks(
+    start: datetime, end_exclusive: datetime
+) -> Iterator[tuple[datetime, datetime]]:
+    """把 ``[start, end_exclusive)`` 在月初切成每 ``_CHUNK_MONTHS`` 个月一块。"""
+    while start < end_exclusive:
+        month = start.year * 12 + start.month - 1 + _CHUNK_MONTHS
+        cut = min(datetime(month // 12, month % 12 + 1, 1), end_exclusive)
+        yield start, cut
+        start = cut
+
+
+def _within(start: datetime, end_exclusive: datetime) -> pl.Expr:
+    return pl.col("datetime").is_between(start, end_exclusive, closed="left")
+
+
+def load_bars(
+    instruments: list[str],
+    interval: Interval,
+    *,
+    start: datetime,
+    end_exclusive: datetime,
+    columns: Iterable[str] = (),
+    live: bool = False,
+    held_instruments: Iterable[str] = (),
+) -> Bars:
+    """按标的与粒度选来源，加载 ``[start, end_exclusive)`` 并对齐到 ``interval``。
+
+    Args:
+        instruments: 标的 id 列表，或只含一个预定义 universe 名称。
+        interval: 目标粒度。
+        start: 含起始（naive UTC）。
+        end_exclusive: 不含结束（naive UTC）；实盘是决策 bar 的收盘。
+        columns: ``BASE_COLUMNS`` 之外还要的登记列，或扩展因子表的 ``表名.列名``。
+        live: 实盘传入：要读的每条行情 series，采集器都得已经采到 ``end_exclusive``。
+        held_instruments: 动态池仍需估值和平仓的持仓标的。
+
+    Returns:
+        目标粒度的 bars 与已退市标的的末根时间。
+
+    Raises:
+        ValueError: 有标的没有来源、来源无法提供该粒度、交易日历不同的市场混用、
+            某个来源在窗口内没有任何 bar；动态池的日线还没写到末根 bar 所在日；
+            ``表名.列名`` 的表是行情 series、哪个市场都没有，或表里没有这一列。
+        DataNotReadyError: 实盘时有 series 还没采到决策 bar。
+    """
+    index = load_index()
+    klines = _klines(index)
+    universe = None
+    held = set(held_instruments)
+    if len(instruments) == 1 and instruments[0] in UNIVERSES:
+        universe = resolve_universe(instruments[0], start, end_exclusive)
+        # 成分是点时的：本粒度数据起点前就退市的成员没有来源，同其他标的起点前一样没有 bar
+        served = _served(klines, interval)
+        instruments = sorted(
+            held.union(*(m & served for m in universe.members.values()))
+        )
+        if not instruments:
+            raise ValueError("universe has no eligible instruments in this window")
+    wanted = list(dict.fromkeys([*BASE_COLUMNS, *columns]))
+    by_name: dict[str, list[str]] = {}
+    tables: dict[str, list[str]] = {}
+    for c in wanted:
+        if "." not in c:
+            by_name.setdefault(COLUMNS[c].series, []).append(c)
+            continue
+        table, _, col = c.partition(".")
+        # 行情 series 按区间开盘标时间，按状态接会读到还没收盘的 bar
+        if table in MARKET_SERIES:
+            raise ValueError(f"{c!r} is not a table column; use {col!r}")
+        if not any(table_name(s) == table for s in index.values()):
+            raise ValueError(
+                f"no table {table!r}; use the tables resolve_instruments lists"
+            )
+        tables.setdefault(table, []).append(col)
+
+    chosen = {iid: _pick_source(iid, klines, interval) for iid in instruments}
+
+    calendars = {_CALENDARS.get(s.venue, "24/7") for s, _ in chosen.values()}
+    if len(calendars) > 1:
+        raise ValueError(
+            f"instruments trade on different calendars ({', '.join(sorted(calendars))}) "
+            "and cannot be mixed in one backtest"
+        )
+
+    by_series: dict[str, list[str]] = {}
+    for iid, (s, _) in chosen.items():
+        by_series.setdefault(s.path, []).append(iid)
+    if live:
+        # 先看 index 再读文件：没采到时不白下载
+        for ids in by_series.values():
+            source = rows_of(*chosen[ids[0]], index)[0]
+            for name in by_name:
+                series = source if name == "kline" else companion(source, name, index)
+                if series is None or series.synced(end_exclusive):
+                    continue
+                raise DataNotReadyError(
+                    f"{series.path} has not reached {end_exclusive} yet"
+                )
+    frames: list[pl.DataFrame] = []
+    delisted_at: dict[str, datetime] = {}
+    for ids in by_series.values():
+        kline = chosen[ids[0]][0]
+        coins = {iid: chosen[iid][1] for iid in ids}
+        source = rows_of(*chosen[ids[0]], index)[0]
+        # 每条 series 整段只读一次，文件各下载一次、一起下载；再按块合成：整段一起合成时，
+        # 资金费的合成与连接要占数据本身好几倍的内存。块的边界在 UTC 零点，各粒度的 bar
+        # 都不跨块；时点型多读的一根落在块外，左连接时丢掉
+        chunks = list(_chunks(start, end_exclusive))
+        rows = _read_rows(
+            source,
+            coins,
+            by_name["kline"],
+            index,
+            kline,
+            start=start,
+            end_exclusive=end_exclusive,
+        )
+        if rows.is_empty():
+            raise ValueError(f"no bars for {ids} in [{start}, {end_exclusive})")
+        parts = [
+            resample(rows.filter(_within(lo, hi)), kline.interval, interval)
+            for lo, hi in chunks
+        ]
+        for name, cols in by_name.items():
+            if name == "kline":
+                continue
+            series = companion(source, name, index)
+            # 按 K 线行所在市场的币名看：HL 永续的 kPEPE 在统一行情里是 PEPE
+            covered = {
+                iid: c
+                for iid, c in coins.items()
+                if series is not None and rows_of(kline, c, index)[1] in series.coins
+            }
+            if not covered:
+                parts = [
+                    bars.with_columns(pl.lit(None, pl.Float64).alias(c) for c in cols)
+                    for bars in parts
+                ]
+                continue
+            step = series.interval.step
+            # 时点型在决策 bar 收盘那一刻的那一行（结算）属于决策 bar
+            after = step if name in _POINT_SERIES else timedelta(0)
+            rows = _read_rows(
+                series,
+                covered,
+                cols,
+                index,
+                kline,
+                start=start - step,
+                end_exclusive=end_exclusive + after,
+            )
+            # 逐块替换，同一时刻只多出一块的拷贝
+            for i, (lo, hi) in enumerate(chunks):
+                aligned = resample(
+                    rows.filter(_within(lo - step, hi + after)),
+                    series.interval,
+                    interval,
+                    point=name in _POINT_SERIES,
+                )
+                parts[i] = parts[i].join(
+                    aligned, on=["datetime", "instrument_id"], how="left"
+                )
+        bars = _join_tables(
+            # 旧分区缺的列整块补成 Float64，与别块的 Int64 拼接时要放宽
+            pl.concat(parts, how="vertical_relaxed"),
+            tables,
+            source,
+            {iid: rows_of(kline, c, index)[1] for iid, c in coins.items()},
+            index,
+            end_exclusive=end_exclusive,
+        )
+        frames.append(
+            bars.select("datetime", "instrument_id", *wanted).with_columns(
+                pl.col(wanted).cast(pl.Float64)
+            )
+        )
+        # 池子按 D−2 数据算成分，下架后还挂一两天：窗口从下架之后开始时它没有 bar，
+        # 不算本次加载的退市标的，否则引擎会去找一个不存在的标的
+        loaded = set(bars["instrument_id"])
+        delisted_at.update(
+            {
+                iid: kline.coins[c][1]
+                for iid, c in coins.items()
+                if c in kline.delisted and iid in loaded
+            }
+        )
+    frame = pl.concat(frames).sort(["datetime", "instrument_id"])
+    last = frame["datetime"].max().date()
+    if universe is not None and last not in universe.members:
+        raise ValueError(f"universe daily bars have not reached {last}; retry later")
+    leverage = {iid: source.leverage[coin] for iid, (source, coin) in chosen.items()}
+    return Bars(frame, delisted_at, universe, leverage)
+
+
+#: 一根 bar 平均占几个日历周期，按 bar 最稀的市场取，留些余量：日线是 A 股，一年约
+#: 242 个交易日（365 / 242 ≈ 1.51）；日内是美股小时线，一个交易日最多 16 根（美东 4 点
+#: 到 20 点）、一年约 252 个交易日（24 × 365 / (16 × 252) ≈ 2.17）。加密每个周期都有
+#: bar，按它会多载。
+_DAILY_PERIODS_PER_BAR = 1.6
+_INTRADAY_PERIODS_PER_BAR = 2.3
+#: 再多取这么久，盖住最长的连续休市：根数少时只按比例不够。日线是 A 股春节（约 11 天），
+#: 日内是美股的长周末（周四晚到周一凌晨，约 80 小时）
+_DAILY_CLOSURE = timedelta(days=14)
+_INTRADAY_CLOSURE = timedelta(days=4)
+
+
+def bars_span(interval: Interval, count: int) -> timedelta:
+    """至少装得下 ``count`` 根 bar 的日历时长：股票的周末、节假日、夜里没有 bar。"""
+    if not count:
+        return timedelta(0)
+    if interval is Interval.DAILY:
+        return interval.step * ceil(count * _DAILY_PERIODS_PER_BAR) + _DAILY_CLOSURE
+    return interval.step * ceil(count * _INTRADAY_PERIODS_PER_BAR) + _INTRADAY_CLOSURE
+
+
+def load_bars_window(
+    instruments: list[str],
+    interval: Interval,
+    *,
+    start: datetime,
+    end: datetime,
+    warmup_bars: int,
+    forward_bars: int = 0,
+    columns: Iterable[str] = (),
+) -> Bars:
+    """按目标粒度在 ``[start, end]`` 前后扩窗加载。
+
+    前面至少多 ``warmup_bars`` 根给策略历史 / 因子表达式当窗口，后面至少多
+    ``forward_bars`` 根给前向收益（``bars_span``）；含 ``end`` 的那个目标桶整桶载入，
+    末桶才是完整的一根。请求起点必须落在数据里，不静默缩窗。
+
+    Args:
+        instruments: 同 ``load_bars``。
+        interval: 目标粒度。
+        start: 正式区间起点（含，naive UTC）。
+        end: 正式区间终点（含，naive UTC）。
+        warmup_bars: ``start`` 之前至少多载的根数。
+        forward_bars: ``end`` 之后至少多载的根数。
+        columns: ``BASE_COLUMNS`` 之外还要的登记列。
+
+    Returns:
+        同 ``load_bars``。
+
+    Raises:
+        ValueError: 同 ``load_bars``；或 ``start`` 不在数据区间内。
+    """
+    bars = load_bars(
+        instruments,
+        interval,
+        start=start - bars_span(interval, warmup_bars),
+        end_exclusive=end + interval.step + bars_span(interval, forward_bars),
+        columns=columns,
+    )
+    first, last = bars.df["datetime"].min(), bars.df["datetime"].max()
+    if not first <= start <= last:
+        raise ValueError(
+            f"data for {instruments} covers [{first}, {last}] but start is {start}; "
+            "move start into that range"
+        )
+    return bars
