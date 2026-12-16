@@ -138,6 +138,7 @@ def run_live(
             for s in result["skipped"]
         ],
         "pos_data": {traded.get(i, i): q for i, q in result["pos_data"].items()},
+        "members": [traded.get(i, i) for i in result["members"]],
     }
 
 
@@ -219,9 +220,10 @@ def decide(
         models: 因子里 ``predict()`` 引用的冻结模型。
 
     Returns:
-        包含 signals / skipped / pos_data / last_bar_dt 的结果字典。signals 是每条腿
-        的差额，只给运行日志看：真实差额、部分成交与重试由 ExecutionService 按
-        ``pos_data`` 重新计算。skipped 是没调到目标的腿还差的量，格式同 signals。
+        包含 signals / skipped / pos_data / members / last_bar_dt 的结果字典。signals 是
+        每条腿的差额，只给运行日志看：真实差额、部分成交与重试由 ExecutionService 按
+        ``pos_data`` 重新计算。skipped 是没调到目标的腿还差的量，格式同 signals。members
+        是这根 bar 上策略可选的标的，实盘的等权基准按它换仓。
 
     Raises:
         ValueError: 一根 bar 都没有。
@@ -235,6 +237,7 @@ def decide(
             "signals": [],
             "skipped": [],
             "pos_data": positions,
+            "members": [],
             "last_bar_dt": last_bar_dt,
         }
 
@@ -279,6 +282,7 @@ def decide(
         "signals": signals,
         "skipped": skipped,
         "pos_data": positions,
+        "members": list(tradable),
         "last_bar_dt": latest,
     }
 

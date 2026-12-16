@@ -195,6 +195,7 @@ class TestRunLive:
         # 已有 2 张，满仓 1010 / 101 = 10 张，再买 8 张
         assert result["signals"] == [{"symbol": hl, "side": "buy", "volume": 8.0}]
         assert result["pos_data"] == {hl: 10.0}
+        assert result["members"] == [hl]
 
     def test_us_stock_pool_trades_xyz_perps_under_stock_ids(self):
         """美股的池实盘时读、交易 xyz 的池，策略代码却按回测里的股票 id 写：
@@ -229,6 +230,7 @@ class TestRunLive:
         assert load.call_args.args[0] == ["xyz"]
         assert result["signals"] == [{"symbol": perp, "side": "buy", "volume": 8.0}]
         assert result["pos_data"] == {perp: 10.0}
+        assert result["members"] == [perp]
 
     def test_universe_covers_main_and_xyz(self):
         """实盘挂牌表固定主站 + xyz：少了 xyz，xyz 标的会被当成未上市拒掉。"""

@@ -584,13 +584,6 @@ def klines_synced(
     Raises:
         ValueError: 同 ``_pick_source``。
     """
-    return all(s.synced(until) for s in kline_sources(index, instruments, interval))
-
-
-def kline_sources(
-    index: Mapping[str, store.Series], instruments: list[str], interval: Interval
-) -> Iterator[store.Series]:
-    """标的或动态池实际读取的 K 线来源。行情进度要看行所在的市场。"""
     klines = _klines(index)
     if len(instruments) == 1 and instruments[0] in UNIVERSES:
         # 成分都出自池子排名用的那条日线；不用解析当日成分，来源是同一批
@@ -598,8 +591,10 @@ def kline_sources(
         klines = [s for s in klines if s.market == pool.market]
         served = _served(klines, interval)
         instruments = [iid for iid in pool.instrument_ids if iid in served]
-    for iid in instruments:
-        yield rows_of(*_pick_source(iid, klines, interval), index)[0]
+    return all(
+        rows_of(*_pick_source(iid, klines, interval), index)[0].synced(until)
+        for iid in instruments
+    )
 
 
 def _read(
@@ -852,7 +847,6 @@ def load_bars(
     columns: Iterable[str] = (),
     live: bool = False,
     held_instruments: Iterable[str] = (),
-    index: dict[str, store.Series] | None = None,
 ) -> Bars:
     """按标的与粒度选来源，加载 ``[start, end_exclusive)`` 并对齐到 ``interval``。
 
@@ -864,7 +858,6 @@ def load_bars(
         columns: ``BASE_COLUMNS`` 之外还要的登记列，或扩展因子表的 ``表名.列名``。
         live: 实盘传入：要读的每条行情 series，采集器都得已经采到 ``end_exclusive``。
         held_instruments: 动态池仍需估值和平仓的持仓标的。
-        index: 若调用方已按采集进度选定时间窗口，沿用同一份 ``load_index`` 结果。
 
     Returns:
         目标粒度的 bars 与已退市标的的末根时间。
@@ -875,8 +868,7 @@ def load_bars(
             ``表名.列名`` 的表是行情 series、哪个市场都没有，或表里没有这一列。
         DataNotReadyError: 实盘时有 series 还没采到决策 bar。
     """
-    if index is None:
-        index = load_index()
+    index = load_index()
     klines = _klines(index)
     universe = None
     held = set(held_instruments)
