@@ -1,0 +1,78 @@
+# apilot
+
+[English](https://github.com/AlphaPilotHQ/apilot/blob/main/README.md) | 中文
+
+[AlphaPilot](https://www.alphapilot.tech) 背后的策略、回测与因子引擎。AlphaPilot 上的回测、因子检验和实盘跑的就是这份代码。开发在我们的私有 monorepo 里进行，每次合并自动同步到这里；外部 PR 也先合进 monorepo。
+
+## 快速开始
+
+需要 Python 3.13 或更高版本。
+
+```bash
+pip install apilot
+git clone https://github.com/AlphaPilotHQ/apilot && cd apilot
+python examples/quickstart.py
+```
+
+[`examples/quickstart.py`](examples/quickstart.py) 从 Hyperliquid 公开接口下载 BTC 日线和每小时资金费（不用账号，不用 key），回测一个 50 日均线趋势策略在 2025 年的表现：
+
+```text
+  total_return: 0.072
+ annual_return: 0.0792
+  max_drawdown: 0.2517
+  sharpe_ratio: 0.39
+        trades: 53
+```
+
+## 写一个策略
+
+```python
+from typing import ClassVar
+
+from apilot import BarData, Strategy
+
+
+class Trend(Strategy):
+    factors: ClassVar[dict[str, str]] = {"trend": "close / mean(close, 50) - 1"}
+
+    def on_data(self, bars: dict[str, BarData]) -> None:
+        self.rebalance(
+            {iid: 0.5 if bar.get("trend") > 0 else -0.5 for iid, bar in bars.items()}
+        )
+```
+
+- `factors` 是因子表达式，回测开始前在整段历史上算好，用 `bar.get(name)` 或 `self.get_values(name, n, instrument_id)` 读取。可用算子：`delay`、`delta`、`mean`、`std`、`sum`、`min`、`max`、`product`、`quantile`、`rank_ts`、`idxmax`、`idxmin`、`decay_linear`、`slope`、`rsquare`、`resi`、`corr`、`cov`、`rsi`、`atr`、`rank_cs`、`pct_cs`、`mean_cs`、`std_cs`、`scale`、`minimum`、`maximum`、`pow`、`log`、`abs`、`sign`、`where`。
+- `on_data` 一次收到同一时刻全部标的的 bar。`rebalance` 用占权益的权重声明整个组合（按名义额，负数做空），没写进去的标的会被平掉。每根 bar 只调用一次。
+- 每根 bar 都把策略源码从头执行一遍，存在 `self`、类或模块上的值带不到下一根 bar。跨 bar 的状态从 `get_values` 和 `get_pos` 推出来。回测和实盘的行为一致。
+
+## 回测的假设
+
+- 按 bar 的收盘价成交，不单独模拟滑点。每笔成交按名义额扣 `friction_rate`（默认 `0.0003`，单边），手续费和滑点都算在里面，请按你的真实成本设置。
+- 永续合约每根 bar 结算资金费：bar 内每小时 `funding_rate` 的均值乘以持有的小时数。费率为正时多头付钱。
+- 总仓位不超过权益的 5 倍，每条腿押的保证金是名义额 ÷ 杠杆。1 倍杠杆的腿亏完自己的保证金就平仓。杠杆大于 1 的永续合约共用一份全仓保证金，权益低于维持保证金（名义额 ÷ (2 × 杠杆)）时全部平仓。只看收盘价。
+- 不到 10 美元的调仓会跳过，因为 Hyperliquid 会拒单；平仓到零不受此限。
+- 因子和 `get_values` 最多回看 366 根 bar，和实盘加载的历史一样长。
+
+## 接自己的数据
+
+回测读一张 `Bars` 表，每个标的每根 bar 一行。
+
+| 列 | |
+| :--- | :--- |
+| `datetime` | bar 的开始时间，不带时区的 UTC |
+| `instrument_id` | `BTC-USDC-PERP`、`ETH-USDC-SPOT`、`AAPL-USD-STOCK` |
+| `open`、`high`、`low`、`close`、`volume` | `close` 必填 |
+| `funding_rate` | Hyperliquid 每小时资金费率在 bar 内的均值，没有就留空 |
+| `binance_funding_rate` | Binance 资金费在 bar 内的合计，没有就留空 |
+
+用 `Bars(df, delisted_at={}, leverage={...})` 包起来，再建 `MarketGrid(bars, instruments, interval, Strategy.factors)`，运行 `BacktestEngine(grid, Strategy, start=...)`，写法见快速开始的示例。
+
+`load_backtest_bars` 等加载函数读的是 AlphaPilot 自己的行情库（加密货币、美股、A 股、基本面），这个库不公开。要用这些数据，请在 [AlphaPilot](https://www.alphapilot.tech) 上研究，或者在 Claude Code、Codex 里安装 [AlphaPilot 插件](https://github.com/AlphaPilotHQ/alphapilot-plugin)。
+
+## 致谢
+
+内置因子组按公开发表的公式，用 apilot 自己的表达式语言写成：Bali 源自《101 Formulaic Alphas》（Kakushadze，2015），Nara 和 Namtso 源自 [Microsoft Qlib](https://github.com/microsoft/qlib)（MIT）的 Alpha158 和 Alpha360。
+
+## 许可证
+
+[Apache-2.0](LICENSE)。PyPI 上的 0.1.x 版本以 MIT 发布。
