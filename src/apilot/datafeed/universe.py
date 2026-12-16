@@ -117,7 +117,12 @@ class Universe:
         )
 
 
-def resolve_universe(name: str, start: datetime, end: datetime) -> Universe:
+def resolve_universe(
+    name: str,
+    start: datetime,
+    end: datetime,
+    index: dict[str, store.Series] | None = None,
+) -> Universe:
     """从日线起点重放缓冲规则，再截取 [start, end]；D 日只用截至 D−2 数据。
 
     永续的池里，只能逐仓的币（杠杆 1）照常参与排名、但不进成分：池里的币都能加杠杆，
@@ -129,6 +134,7 @@ def resolve_universe(name: str, start: datetime, end: datetime) -> Universe:
         start: 需要的第一天，包含因子预热。
         end: 需要的最后一天。永续的池日线还没写到的日期没有成分；股票的池（含 xyz）
             沿用最近的成分。
+        index: 和行情加载共用的挂牌表与采集进度。
 
     Returns:
         每日成分，包含历史上后来退市的标的。
@@ -142,7 +148,8 @@ def resolve_universe(name: str, start: datetime, end: datetime) -> Universe:
         )
     pool = UNIVERSES[name]
     reader = store.R2Store()
-    index = store.load_index(reader)
+    if index is None:
+        index = store.load_index(reader)
     series = index[pool.series]
     if pool.series == XYZ_PERPS:
         return _xyz_stocks(series, index[US_STOCKS], start, end)

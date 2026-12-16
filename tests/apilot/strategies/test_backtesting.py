@@ -77,6 +77,31 @@ def test_benchmark_holds_previous_members_equal_weight_from_start(run_backtest):
 
     assert engine.daily_df["benchmark"].to_list() == pytest.approx([1, 1.05, 1.155])
     assert engine.stats["benchmark_return"] == pytest.approx(0.155)
+    # 实盘同一组估值点：第二天换仓与回测相同；一直持有时，退池标的仍在组合里。
+    assert engine.grid.benchmark(1, rebalances=[2, 3]) == pytest.approx(
+        [1, 1, 1.05, 1.155]
+    )
+    assert engine.grid.benchmark(1, rebalances=[])[-1] == pytest.approx(0.855)
+
+
+def test_benchmark_keeps_a_delisting_loss_until_the_next_rebalance(run_backtest):
+    """两次换仓之间退市的标的按末价留到下次换仓：已经跌掉的不能随它一起从净值里消失。"""
+    closes = {SYM: [100.0, 10.0], OTHER: [100.0, 100.0, 100.0, 100.0, 110.0]}
+    df = pl.DataFrame(
+        [
+            (DAY0 + timedelta(days=i), iid, close)
+            for iid, series in closes.items()
+            for i, close in enumerate(series)
+        ],
+        schema=["datetime", "instrument_id", "close"],
+        orient="row",
+    )
+    delisted_at = {SYM: DAY0 + timedelta(days=1)}
+    grid = run_backtest(df, Interval.DAILY, _Idle, delisted_at=delisted_at).grid
+
+    assert grid.benchmark(0, rebalances=[3]) == pytest.approx(
+        [1, 0.55, 0.55, 0.55, 0.605]
+    )
 
 
 def test_stock_weekend_position_exits_at_the_next_session(run_backtest):

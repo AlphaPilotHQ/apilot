@@ -131,7 +131,7 @@ class BacktestEngine:
         """回放 ``start`` 起的每个时间槽并算出统计；之前的槽位只作预热历史。"""
         grid = self.grid
         first = bisect_left(grid.dts, self.start)
-        benchmark = self._benchmark(first)
+        benchmark = grid.benchmark(first)
         shares = funding_shares(grid.panel, grid.frame)
         # 每根 bar 结算后的（时点, 权益, 多头敞口, 空头敞口, 累计手续费, 累计资金费,
         # 基准净值）
@@ -204,34 +204,6 @@ class BacktestEngine:
             by_bar, capital=self.capital, trades=self.trades
         )
         self.stats["liquidations"] = self._liquidations
-
-    def _benchmark(self, first: int) -> np.ndarray:
-        """基准净值：从 ``first`` 槽起等权持有当期的池子成分，逐槽再平衡、不扣成本。
-
-        每段收益是上一槽成分在两槽之间 close 涨跌的均值；退市后没有价格的成分不计，
-        一个成分都没有的一段记 0。
-
-        Returns:
-            按槽位的净值，``first`` 及之前为 1。
-        """
-        grid = self.grid
-        close = grid.read("close")
-        held = grid.present[:-1]
-        if grid.universe:
-            held = held & np.array(
-                [
-                    [iid in members for iid in grid.instrument_ids]
-                    for members in map(grid.universe.at, grid.dts[:-1])
-                ]
-            )
-        growth = np.where(held, close[1:] / close[:-1], np.nan)
-        counted = np.isfinite(growth)
-        steps = np.where(
-            counted.any(axis=1),
-            np.nansum(growth, axis=1) / np.maximum(counted.sum(axis=1), 1),
-            1.0,
-        )
-        return np.r_[np.ones(first + 1), np.cumprod(steps[first:])]
 
     def _equity(self, prices: dict[str, float]) -> float:
         """权益 = 现金 + 持仓按 ``prices`` 的市值，空头市值为负。"""

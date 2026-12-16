@@ -175,6 +175,53 @@ class MarketGrid:
         values[~self.present[slots, cols]] = np.nan
         return values
 
+    def benchmark(
+        self, first: int, *, rebalances: list[int] | None = None
+    ) -> np.ndarray:
+        """等权只做多的基准净值。从 first 的收盘价建仓，不计交易成本和资金费。
+
+        默认每槽再平衡。实盘用小时价估值，传入建仓之后实际再平衡的槽位；
+        两次再平衡之间始终按上次建仓的成分与价格计算，不能每小时重新等权；其间退市的
+        标的按末价留到下次再平衡，已经发生的涨跌才不会随它一起消失。
+        """
+        nav = np.ones(len(self.dts))
+        if first >= len(nav) - 1:
+            return nav
+        close = self.read("close")
+        # 每个估值点只用严格早于它的最近一次建仓；当期涨跌算完才换成分。
+        if rebalances is None:
+            entry = slice(first, -1)
+        else:
+            slots = np.array([first, *rebalances])
+            period = np.searchsorted(slots, np.arange(first + 1, len(nav))) - 1
+            entry = slots[period]
+            close = self.panel.carried(
+                self._values["close"], slice(None), slice(None), flow=False
+            )
+        held = self.present[entry]
+        if self.universe:
+            members = np.array(
+                [
+                    [iid in members for iid in self.instrument_ids]
+                    for members in map(self.universe.at, self.dts)
+                ]
+            )
+            held = held & members[entry]
+        growth = np.where(held, close[first + 1 :] / close[entry], np.nan)
+        # 退市后无报价的标的不计；没有任何成分的一段收益记 0。
+        counted = np.isfinite(growth)
+        steps = np.where(
+            counted.any(axis=1),
+            np.nansum(growth, axis=1) / np.maximum(counted.sum(axis=1), 1),
+            1.0,
+        )
+        if rebalances is None:
+            nav[first + 1 :] = np.cumprod(steps)
+        else:
+            bases = np.r_[1.0, np.cumprod(steps[slots[1:] - first - 1])]
+            nav[first + 1 :] = bases[period] * steps
+        return nav
+
     def bars_at(self, slot: int) -> dict[str, BarData]:
         """``slot`` 的截面：只含当期在市、且在池子成分里的标的。
 
