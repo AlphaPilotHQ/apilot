@@ -2,6 +2,8 @@
 
 [English](https://github.com/AlphaPilotHQ/apilot/blob/main/README.md) | 中文
 
+[![SPONSORED BY E2B FOR STARTUPS](https://img.shields.io/badge/SPONSORED%20BY-E2B%20FOR%20STARTUPS-ff3001?style=for-the-badge&labelColor=black)](https://e2b.dev/startups)
+
 [AlphaPilot](https://www.alphapilot.tech) 背后的策略、回测与因子引擎。AlphaPilot 上的回测、因子检验和实盘跑的就是这份代码。开发在我们的私有 monorepo 里进行，每次合并自动同步到这里；外部 PR 也先合进 monorepo。
 
 ## 快速开始

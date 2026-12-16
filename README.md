@@ -2,6 +2,8 @@
 
 English | [中文](https://github.com/AlphaPilotHQ/apilot/blob/main/README.zh-CN.md)
 
+[![SPONSORED BY E2B FOR STARTUPS](https://img.shields.io/badge/SPONSORED%20BY-E2B%20FOR%20STARTUPS-ff3001?style=for-the-badge&labelColor=black)](https://e2b.dev/startups)
+
 The strategy, backtest and factor engine behind [AlphaPilot](https://www.alphapilot.tech). The backtests, factor tests and live runs on AlphaPilot run this code. It is developed in our private monorepo and synced here on every merge; pull requests are merged there first.
 
 ## Quickstart
