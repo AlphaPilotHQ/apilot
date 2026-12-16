@@ -127,7 +127,7 @@ def test_count_pool_takes_n_and_buffers_ten_percent(monkeypatch):
 
 
 def test_us_pool_ranks_stocks_on_trading_days(monkeypatch):
-    """美股的池：ETF 不进；休市的周六 FMP 给的零星一行不能当成一个只有一只股票的交易日
+    """美股的池：ETF 不进；休市的周六数据源给的零星一行不能当成一个只有一只股票的交易日
     （会把别的成分全挤出去）；周末和周一没有新算的成分，沿用上周五数据算出的；股票的
     杠杆都是 1，不能照永续的规则全剔掉。"""
     monday = datetime(2025, 1, 6)

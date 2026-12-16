@@ -855,7 +855,7 @@ def test_live_runs_trade_the_hyperliquid_counterparts_of_composite_data() -> Non
 
 def test_live_runs_trade_the_xyz_perp_of_a_us_stock() -> None:
     """美股实盘时换成 xyz 上以它为标的的永续（SPY 换成标普 500 指数的）：xyz 的挂牌表里
-    没有的、港股不能实盘。"""
+    没有的、A 股不能实盘。"""
     xyz = Series(
         "kline/1d/xyz",
         PERP,
@@ -877,8 +877,8 @@ def test_live_runs_trade_the_xyz_perp_of_a_us_stock() -> None:
     ]
     with pytest.raises(LookupError, match="MSFT-USD-STOCK"):
         bars.to_hyperliquid(["MSFT-USD-STOCK"], index)
-    with pytest.raises(LookupError, match="0700"):
-        bars.to_hyperliquid(["0700.HK-HKD-STOCK"], index)
+    with pytest.raises(LookupError, match="600519"):
+        bars.to_hyperliquid(["600519.SS-CNY-STOCK"], index)
 
 
 def _parquet(df: pl.DataFrame) -> bytes:
@@ -935,7 +935,7 @@ def test_stock_bars_are_split_adjusted_and_skip_non_trading_days(monkeypatch):
         )
         for name, quote, coins in (
             ("us", "USD", ("AAA", "BBB", "CCC")),
-            ("hk", "HKD", ("0700.HK",)),
+            ("cn", "CNY", ("600519.SS",)),
         )
     }
     monkeypatch.setattr(store, "load_index", lambda reader: index)
@@ -958,7 +958,7 @@ def test_stock_bars_are_split_adjusted_and_skip_non_trading_days(monkeypatch):
 
     with pytest.raises(ValueError, match="different calendars"):
         load_bars(
-            ["AAA-USD-STOCK", "0700.HK-HKD-STOCK"],
+            ["AAA-USD-STOCK", "600519.SS-CNY-STOCK"],
             Interval.DAILY,
             start=days[0],
             end_exclusive=days[-1],

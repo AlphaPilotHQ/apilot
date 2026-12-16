@@ -9,7 +9,7 @@
 市场里没有这类数据的标的（现货没有资金费率）这些列为空。交易日历不同的市场
 （``_CALENDARS``）时间轴对不上，不能混在一起。
 
-股票行情存的是未复权价，读的时候按拆股表换算到今天的股数口径，不含分红；FMP 在非交易日
+股票行情存的是未复权价，读的时候按拆股表换算到今天的股数口径，不含分红；数据源在非交易日
 给的零星日线在这里去掉。美股另有小时线，含盘前、盘后与夜盘（``session_day``）。
 
 Hyperliquid 永续的行情都读统一行情（K 线 Binance 优先、Hyperliquid 补位，历史比
@@ -59,7 +59,7 @@ from apilot.datafeed.universe import (
 )
 
 #: series 的 venue → 它按哪个交易所的日历出 bar；不在表里的全年无休
-_CALENDARS = {"xyz": "us", "us": "us", "hk": "hk", "cn": "cn"}
+_CALENDARS = {"xyz": "us", "us": "us", "cn": "cn"}
 # 时间戳就是可用时刻的 series；其余 series 的时间戳是区间开盘，收盘才可用
 _POINT_SERIES = frozenset({"funding"})
 #: Hyperliquid 永续的 K 线 → 它的行实际读的统一行情；其余各类行情读统一行情那个市场的
@@ -409,8 +409,7 @@ def to_hyperliquid(
         index: ``load_index`` 的结果；不给时有要换的标的才去读。
 
     Raises:
-        LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续（港股、A 股都
-            没有）；参数是它的 id。
+        LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续（A 股都没有）；参数是它的 id。
     """
     stock = f"-{InstrumentKind.STOCK}"
     listed: dict[str, str] = {}

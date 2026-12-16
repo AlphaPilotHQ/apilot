@@ -204,9 +204,8 @@ def _every_day(
 def trading_days(file: pl.DataFrame) -> pl.DataFrame:
     """一个股票年份文件去掉非交易日的行。
 
-    FMP 在休市日也给少数代码返回行（2024 年港股 0.45%，多在港股假期当天的约 200 只）：
-    留着的话那几天的截面只有一两百只。一天里有行情的代码数不到这一年常态的一半，就不是
-    交易日。
+    数据源会在休市日给少数代码返回行（FMP 这样过）：留着的话那几天的截面只有零星几只。
+    一天里有行情的代码数不到这一年常态的一半，就不是交易日。
     """
     listed = pl.len().over("datetime")
     return file.filter(listed * 2 >= listed.median())

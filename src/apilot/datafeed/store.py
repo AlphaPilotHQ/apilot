@@ -9,7 +9,7 @@
 
 bucket 里只有这一份 ``index.json``，每个数据文件都登记在里面。路径第一段是数据是什么
 （``kline``、``funding``、``fundamentals``、``profile``），``venue`` 是它属于哪个市场或
-来源：``us``、``hk``、``cn``、``crypto``（综合永续）、``binance``、``hyperliquid``、
+来源：``us``、``cn``、``crypto``（综合永续）、``binance``、``hyperliquid``、
 ``hyperliquid-spot``、``xyz``。
 
 series 的 ``period`` 按 partition 取 ``YYYY-MM``（month）或 ``YYYY``（year）。每个

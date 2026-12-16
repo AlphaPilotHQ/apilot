@@ -68,9 +68,9 @@ def test_single_file_table_filters_symbols_and_reports_a_missing_table(objects):
         ("MSFT", "T")
     ]
     assert tables.load_table("us", "profile").height == 2
-    # 指数成分只有美股：港股没有这张表，要报出来而不是返回空表
+    # 参照股数只有美股：A 股没有这张表，要报出来而不是返回空表
     with pytest.raises(FileNotFoundError):
-        tables.load_table("hk", "index_members")
+        tables.load_table("cn", "shares")
     with pytest.raises(ValueError, match="not split by year"):
         tables.load_table("us", "profile", years=[2024])
 
