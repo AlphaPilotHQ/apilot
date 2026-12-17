@@ -250,9 +250,13 @@ def load_series_and_tables(
 ) -> tuple[dict[str, Series], dict[str, Table]]:
     """从同一份 ``index.json`` 读行情和参考表。还没写过数据的桶没有 index，当作空的。"""
     try:
-        raw = json.loads(source.get_bytes(INDEX_KEY))
+        return _parse_index(source.get_bytes(INDEX_KEY))
     except FileNotFoundError:
         return {}, {}
+
+
+def _parse_index(data: bytes) -> tuple[dict[str, Series], dict[str, Table]]:
+    raw = json.loads(data)
     return (
         {path: _parse_series(path, item) for path, item in raw["series"].items()},
         {
@@ -345,6 +349,22 @@ class Store(Protocol):
 
     def put_bytes(self, key: str, data: bytes, *, content_type: str) -> None: ...
 
+    def update_bytes(
+        self,
+        key: str,
+        change: Callable[[bytes | None], bytes | None],
+        *,
+        content_type: str,
+    ) -> None:
+        """读出对象、写回 ``change`` 的结果，读写之间别的进程写过就从新的内容重来，不盖掉它。
+
+        Args:
+            key: 对象。
+            change: 现有内容（对象不存在时为 None）→ 新内容，为 None 时不写。会跑不止一次。
+            content_type: 写回时的类型。
+        """
+        ...
+
 
 class MemoryStore:
     """进程内 dict，测试用。"""
@@ -360,6 +380,17 @@ class MemoryStore:
 
     def put_bytes(self, key: str, data: bytes, *, content_type: str) -> None:
         self.objects[key] = data
+
+    def update_bytes(
+        self,
+        key: str,
+        change: Callable[[bytes | None], bytes | None],
+        *,
+        content_type: str,
+    ) -> None:
+        data = change(self.get_bytes(key) if key in self.objects else None)
+        if data is not None:
+            self.put_bytes(key, data, content_type=content_type)
 
 
 def _r2_env() -> dict[str, str]:
@@ -418,10 +449,14 @@ class R2Store:
             botocore.exceptions.BotoCoreError: 3 次都断开。
             botocore.exceptions.ClientError: 其他 S3 错误。
         """
+        return self._read(key)[0]
+
+    def _read(self, key: str) -> tuple[bytes, str]:
+        """对象的内容和它的 ETag；会抛的错同 ``get_bytes``。"""
         for delay in (1, 2, None):
             try:
-                body = self._client.get_object(Bucket=self._bucket, Key=key)["Body"]
-                return body.read()
+                response = self._client.get_object(Bucket=self._bucket, Key=key)
+                return response["Body"].read(), response["ETag"]
             except ClientError as e:
                 if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
                     raise FileNotFoundError(f"not found: {key}") from e
@@ -439,6 +474,35 @@ class R2Store:
             Body=data,
             ContentType=content_type,
         )
+
+    def update_bytes(
+        self,
+        key: str,
+        change: Callable[[bytes | None], bytes | None],
+        *,
+        content_type: str,
+    ) -> None:
+        while True:
+            try:
+                old, etag = self._read(key)
+                unchanged = {"IfMatch": etag}
+            except FileNotFoundError:
+                old, unchanged = None, {"IfNoneMatch": "*"}
+            data = change(old)
+            if data is None:
+                return
+            try:
+                self._client.put_object(
+                    Bucket=self._bucket,
+                    Key=key,
+                    Body=data,
+                    ContentType=content_type,
+                    **unchanged,
+                )
+                return
+            except ClientError as e:
+                if e.response["Error"]["Code"] != "PreconditionFailed":
+                    raise
 
     def presign(self, key: str, expires_s: int) -> str:
         """对象的限时下载链接：本地算签名，不发请求，也不检查对象在不在。"""
@@ -533,8 +597,8 @@ def _merge_period(raw: bytes | None, part: pl.DataFrame) -> bytes:
 class SeriesWriter:
     """一个 series 的写端：按 period 合并写文件，再折叠更新 index。
 
-    只有采集器一个进程在写：同一 series 的任务不重叠，period 文件没有竞争；各 series
-    共用一个 index，任务会重叠（各组采集任务同时在跑），靠进程内锁串行。
+    只有采集器在写：同一 series 的任务不重叠，period 文件没有竞争；各 series 共用一个
+    index，任务会重叠，也不都在一个进程里，互不覆盖靠 ``_edit_index``。
     ``track_coins`` 为 False 时 index 不记 coin 区间（扩展因子表）。
     """
 
@@ -718,11 +782,8 @@ class SeriesWriter:
             leverage: coin → 开仓用的杠杆。
             delisted: 交易所标记已退市的 coin。
         """
-        self._update_index(
-            lambda series: replace(
-                series, leverage=dict(leverage), delisted=frozenset(delisted)
-            )
-        )
+        listing = {"leverage": dict(leverage), "delisted": frozenset(delisted)}
+        self._update_index(lambda series: replace(series, **listing))
 
     def mark_synced(self, until: datetime) -> None:
         """记下这一轮采全了：``until``（naive UTC）及之前该有的行都已写入。"""
@@ -792,13 +853,15 @@ def register_table(
         columns: 这次写的列。
         periods: 按年分文件的表这次写了哪些年份。
     """
+    # 传进来的可能是只能读一遍的迭代器，``edit`` 会重跑
+    columns, periods = tuple(columns), set(periods)
 
     def edit(series: dict[str, Series], tables: dict[str, Table]) -> None:
         old = tables.get(path)
         tables[path] = Table(
             path,
-            tuple(columns),
-            tuple(sorted({*(old.periods if old else ()), *periods})),
+            columns,
+            tuple(sorted(periods.union(old.periods if old else ()))),
             datetime.now(UTC).replace(tzinfo=None, microsecond=0),
         )
 
@@ -808,14 +871,16 @@ def register_table(
 def _edit_index(
     store: Store, edit: Callable[[dict[str, Series], dict[str, Table]], None]
 ) -> None:
-    """持锁读 index，``edit`` 就地改，变了才写回。"""
-    with _INDEX_LOCK:
-        series, tables = load_series_and_tables(store)
+    """读 index，``edit`` 就地改，变了才写回。本进程的线程靠锁排队，别的进程同时在改时 ``edit``
+    会在新的 index 上重跑。"""
+
+    def change(data: bytes | None) -> bytes | None:
+        series, tables = _parse_index(data) if data else ({}, {})
         before = (dict(series), dict(tables))
         edit(series, tables)
         if (series, tables) == before:
-            return
-        data = {
+            return None
+        index = {
             "series": {path: _dump_series(s) for path, s in series.items()},
             "tables": {
                 path: {
@@ -826,8 +891,7 @@ def _edit_index(
                 for path, t in tables.items()
             },
         }
-        store.put_bytes(
-            INDEX_KEY,
-            json.dumps(data, sort_keys=True, separators=(",", ":")).encode(),
-            content_type="application/json",
-        )
+        return json.dumps(index, sort_keys=True, separators=(",", ":")).encode()
+
+    with _INDEX_LOCK:
+        store.update_bytes(INDEX_KEY, change, content_type="application/json")

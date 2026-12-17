@@ -29,6 +29,7 @@ from apilot.datafeed.store import (
     register_table,
     write_factor_table,
 )
+from botocore.exceptions import ClientError
 
 PERP = MarketSpec(InstrumentKind.PERP, "USDC")
 PATH = "kline/1h/hyperliquid"
@@ -359,6 +360,21 @@ def test_concurrent_series_keep_their_index_entries():
     assert set(load_index(st)) == set(paths)
 
 
+def test_a_table_registered_under_contention_keeps_its_new_year():
+    """登记 2026 年那份时另一个进程刚写过 index，要在新的 index 上重来一次：漏掉 2026 年的话，
+    那份文件写了也没人读。采集器传的年份是 ``map``，只能读一遍。"""
+
+    class _Contended(MemoryStore):
+        def update_bytes(self, key, change, *, content_type):
+            change(self.objects.get(key))
+            super().update_bytes(key, change, content_type=content_type)
+
+    st = _Contended()
+    register_table(st, "insider/us", ["cik"], map(str, [2025]))
+    register_table(st, "insider/us", ["cik"], map(str, [2026]))
+    assert load_tables(st)["insider/us"].periods == ("2025", "2026")
+
+
 # ---------- 读 ----------
 
 
@@ -445,11 +461,43 @@ def test_r2_store_redownloads_when_the_body_breaks_off(r2_env, monkeypatch):
 
     reader = store.R2Store()
     monkeypatch.setattr(
-        reader._client, "get_object", lambda **_: {"Body": SimpleNamespace(read=read)}
+        reader._client,
+        "get_object",
+        lambda **_: {"Body": SimpleNamespace(read=read), "ETag": "v1"},
     )
     monkeypatch.setattr(store.time, "sleep", lambda _: None)
     assert reader.get_bytes(INDEX_KEY) == b"full"
     assert breaks == []
+
+
+@pytest.mark.parametrize("first", [None, b"a"])
+def test_r2_update_keeps_what_another_process_wrote_in_between(
+    r2_env, monkeypatch, first
+):
+    """读出 index 之后、写回之前，另一个进程写了一份（头一次连 index 都还没有）：在它的内容上
+    重改，不盖掉。"""
+    r2 = store.R2Store()
+    objects = [first]  # 写过几次当 ETag
+
+    def get_object(**_):
+        if objects[-1] is None:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        body = SimpleNamespace(read=lambda: objects[-1])
+        return {"Body": body, "ETag": str(len(objects))}
+
+    def put_object(**request):
+        if len(objects) == 1:
+            objects.append(b"other")
+        current = None if objects[-1] is None else str(len(objects))
+        if request.get("IfMatch") != current:
+            raise ClientError({"Error": {"Code": "PreconditionFailed"}}, "PutObject")
+        objects.append(request["Body"])
+
+    monkeypatch.setattr(r2._client, "get_object", get_object)
+    monkeypatch.setattr(r2._client, "put_object", put_object)
+    r2.update_bytes(INDEX_KEY, lambda old: (old or b"") + b"+mine", content_type="")
+
+    assert objects == [first, b"other", b"other+mine"]
 
 
 def test_sandbox_gets_read_only_credentials_not_the_r2_key(r2_env):
