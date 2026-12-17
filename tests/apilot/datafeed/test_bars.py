@@ -847,9 +847,11 @@ def test_live_runs_trade_the_hyperliquid_counterparts_of_composite_data() -> Non
     ) == ["top80pct", "kPEPE-USDC-PERP", "BTC-USDC-PERP", "ETH-USDC-PERP", "xyz"]
     assert bars.to_hyperliquid(["all_top20pct"], index) == ["top20pct"]
     # 美股的池实盘时交易 xyz 上的美股永续
-    assert bars.to_hyperliquid(["us_top500"], index) == ["xyz"]
-    # A 股的池没有能交易的永续，不能当成本来就在交易所的池放行
-    for gone in ("FTT-USD-PERP", "CVX-USD-PERP", "csi300"):
+    assert bars.to_hyperliquid(["us_top1000"], index) == ["xyz"]
+    assert bars.to_hyperliquid(["sp500"], index) == ["xyz"]
+    # A 股的池没有能交易的永续；旧回测里还有已经删掉的池（us_top500），放行的话开了实盘
+    # 每一轮都报错
+    for gone in ("FTT-USD-PERP", "CVX-USD-PERP", "csi300", "us_top500"):
         with pytest.raises(LookupError, match=gone):
             bars.to_hyperliquid([gone], index)
 

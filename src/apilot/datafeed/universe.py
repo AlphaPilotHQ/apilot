@@ -2,9 +2,8 @@
 
 ``top*pct`` 按 Hyperliquid 永续排名；``all_top*pct`` 按综合行情（统一行情，
 ``{币}-USD-PERP``）排名，历史更长，实盘时换成同一档的 Hyperliquid 池；``xyz`` 是 xyz 上
-标的为美股的永续，不排名；``us_top*`` 是按成交额排名的前若干只美股（不含 ETF），实盘时
-换成 ``xyz``。不用标普 500 成分：2026-11-28 xyz 的 56 只美股永续里标普只覆盖 31 只，
-``us_top100`` / ``us_top500`` / ``us_top1000`` 分别覆盖 36 / 45 / 48 只。
+标的为美股的永续，不排名；``us_top1000`` 是按成交额排名的前 1000 只美股（不含 ETF），
+``sp500``、``nasdaq100`` 是标普 500、纳斯达克 100 当时的成分，实盘时都换成 ``xyz``。
 
 ``csi300``、``csi500``、``csi1000`` 是沪深 300、中证 500、中证 1000 当时的成分，不能实盘。A 股
 不按成交额排名：2016-03 至 2026-12 成交额前 300 每年换掉一半、每月等权亏 63%，同期沪深 300
@@ -80,9 +79,10 @@ UNIVERSES: dict[str, Pool] = {
         for top in (80, 50, 20)
     },
     "xyz": Pool(100, XYZ_PERPS),
+    "us_top1000": Pool(1000, US_STOCKS, live="xyz", by_count=True),
     **{
-        f"us_top{top}": Pool(top, US_STOCKS, live="xyz", by_count=True)
-        for top in (100, 500, 1000)
+        name: Pool(100, US_STOCKS, live="xyz", index_name=name)
+        for name in ("sp500", "nasdaq100")
     },
     **{
         name: Pool(100, CN_STOCKS, index_name=name)

@@ -220,7 +220,7 @@ class TestRunLive:
         ):
             result = run_live(
                 AppleStrategy,
-                symbol="us_top500",
+                symbol="us_top1000",
                 interval="1d",
                 equity=1_010.0,
                 pos_data={perp: 2.0},
@@ -239,12 +239,12 @@ class TestRunLive:
         assert client.call_args.kwargs == {"perp_dexs": ["", "xyz"]}
 
     def test_rejects_ids_outside_universe(self):
-        """裸 coin / gateway symbol / 未上市 id 一律报错，不做格式转换。"""
+        """不在交易所挂牌表里的 id 报错。"""
         with (
             patch("apilot.strategies.live.universe", return_value=_UNIVERSE),
             pytest.raises(ValueError, match="unknown instruments"),
         ):
-            run_live(IdleStrategy, symbol="BTC", interval="1h", equity=0.0)
+            run_live(IdleStrategy, symbol="FOO-USDC-PERP", interval="1h", equity=0.0)
 
 
 class TestSignals:

@@ -399,7 +399,7 @@ def to_hyperliquid(
     instruments: list[str], index: Mapping[str, store.Series] | None = None
 ) -> list[str]:
     """实盘在 Hyperliquid 交易的标的：池换成它实盘用的池（``all_top80pct`` →
-    ``top80pct``，``us_top500`` → ``xyz``），综合标的换成同一个币在 Hyperliquid 的永续
+    ``top80pct``，``us_top1000`` → ``xyz``），综合标的换成同一个币在 Hyperliquid 的永续
     （``PEPE-USD-PERP`` → ``kPEPE-USDC-PERP``），美股换成 xyz 上以它为标的的永续
     （``AAPL-USD-STOCK`` → ``xyz:AAPL-USDC-PERP``），其余原样，顺序一一对应。
 
@@ -411,7 +411,7 @@ def to_hyperliquid(
 
     Raises:
         LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续（A 股和 A 股的池都
-            没有）；参数是它的 id 或池名。
+            没有），或池已经删掉；参数是它的 id 或池名。
     """
     stock = f"-{InstrumentKind.STOCK}"
     listed: dict[str, str] = {}
@@ -434,9 +434,9 @@ def to_hyperliquid(
         }
     mapped = []
     for instrument in instruments:
-        if instrument in UNIVERSES:
-            pool = UNIVERSES[instrument]
-            if pool.series == CN_STOCKS:
+        if "-" not in instrument:  # 标的 id 都带 -，不带的是池名
+            pool = UNIVERSES.get(instrument)
+            if pool is None or pool.series == CN_STOCKS:
                 raise LookupError(instrument)
             mapped.append(pool.live or instrument)
         elif instrument.endswith(stock) or is_research(instrument):

@@ -169,14 +169,14 @@ def test_us_pool_ranks_stocks_on_trading_days(monkeypatch):
         store, "R2Store", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
     )
 
-    result = resolve_universe("us_top100", monday, weekdays[-1])
+    result = resolve_universe("us_top1000", monday, weekdays[-1])
     stocks = {f"S{i}-USD-STOCK" for i in range(3)}
     # 周六那行在周一生效：周一、周二仍是全部三只
     for day in range(7):
         assert result.at(saturday + timedelta(days=day)) == stocks
     assert set().union(*result.members.values()) == stocks
     # 日线还不满 30 个交易日的窗口没有成分，不报错：由 load_bars 说没有可用的标的
-    assert resolve_universe("us_top100", monday, weekdays[20]).members == {}
+    assert resolve_universe("us_top1000", monday, weekdays[20]).members == {}
 
 
 def test_resolver_replays_from_history_origin_across_years_and_keeps_delisted(
