@@ -60,6 +60,7 @@ from apilot.datafeed.universe import (
     trading_days,
     xyz_stock,
 )
+from apilot.factor.dsl import calculate_expressions
 
 #: series 的 venue → 它按哪个交易所的日历出 bar；不在表里的全年无休
 _CALENDARS = {"xyz": "us", "us": "us", "cn": "cn"}
@@ -226,18 +227,47 @@ class Bars:
     """一次加载的结果。
 
     Attributes:
-        df: bars（naive UTC ``datetime`` + ``instrument_id`` + 各列，Float64）。
+        frame: bars（naive UTC ``datetime`` + ``instrument_id`` + 各列，Float64）。动态池
+            含当过成分的标的在整个窗口里的行，进池前的给时序算子预热、出池后的给持仓估值。
         delisted_at: 来源标记已退市、且窗口里有 bar 的标的 → 它在来源里最后一根 bar
             的时间（naive UTC）。只有被标记的才算退市：冷门币没成交导致的停更、加载
             窗口尾部缺 bar 都不是。
-        universe: 动态池的每日成分；固定列表为 None，df 保留池外的预热历史。
+        universe: 动态池的每日成分；固定列表为 None。
         leverage: 标的 → 开仓用的杠杆（``Market.leverage``）。
     """
 
-    df: pl.DataFrame
+    frame: pl.DataFrame
     delisted_at: dict[str, datetime]
     universe: Universe | None = None
     leverage: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def df(self) -> pl.DataFrame:
+        """固定列表的 bars。动态池不给：忘了去掉池外的行、或先去掉再算涨跌幅，结果都错而且
+        不报错。
+
+        Raises:
+            TypeError: 动态池。
+        """
+        if self.universe:
+            raise TypeError(
+                "a universe has no df: its rows include days when an instrument was "
+                'not a member; use members({"ret": "close / delay(close, 1) - 1"})'
+            )
+        return self.frame
+
+    def members(self, factors: Mapping[str, str]) -> pl.DataFrame:
+        """因子在完整历史上算完，只留当天在池里的行；固定列表全留。
+
+        Args:
+            factors: 因子名到 DSL 表达式的映射。
+        """
+        if not self.universe:
+            return calculate_expressions(self.frame, factors)
+        member = self.universe.mask(self.frame)
+        return calculate_expressions(self.frame, factors, membership=member).filter(
+            member
+        )
 
 
 @dataclass(frozen=True)
@@ -850,7 +880,7 @@ def _within(start: datetime, end_exclusive: datetime) -> pl.Expr:
 
 
 def load_bars(
-    instruments: list[str],
+    instruments: str | list[str],
     interval: Interval,
     *,
     start: datetime,
@@ -862,7 +892,7 @@ def load_bars(
     """按标的与粒度选来源，加载 ``[start, end_exclusive)`` 并对齐到 ``interval``。
 
     Args:
-        instruments: 标的 id 列表，或同一个市场的几个池名，成分每天取并集。
+        instruments: 标的 id，或同一个市场的几个池名，成分每天取并集；列表或逗号分隔。
         interval: 目标粒度。
         start: 含起始（naive UTC）。
         end_exclusive: 不含结束（naive UTC）；实盘是决策 bar 的收盘。
@@ -879,13 +909,17 @@ def load_bars(
             ``表名.列名`` 的表是行情 series、哪个市场都没有，或表里没有这一列。
         DataNotReadyError: 实盘时有 series 还没采到决策 bar。
     """
+    if isinstance(instruments, str):
+        instruments = [i.strip() for i in instruments.split(",")]
     index = load_index()
     klines = _klines(index)
     universe = None
     held = set(held_instruments)
     if pools_of(instruments):
+        # 成分区间含末日，行情不含 end_exclusive：不能把那天才进池的也载进来
+        last_day = end_exclusive - timedelta(microseconds=1)
         universe = reduce(
-            or_, (resolve_universe(i, start, end_exclusive, index) for i in instruments)
+            or_, (resolve_universe(i, start, last_day, index) for i in instruments)
         )
         # 成分是点时的：本粒度数据起点前就退市的成员没有来源，同其他标的起点前一样没有 bar
         served = _served(klines, interval)
@@ -1089,7 +1123,7 @@ def load_bars_window(
         end_exclusive=end + interval.step + bars_span(interval, forward_bars),
         columns=columns,
     )
-    first, last = bars.df["datetime"].min(), bars.df["datetime"].max()
+    first, last = bars.frame["datetime"].min(), bars.frame["datetime"].max()
     if not first <= start <= last:
         raise ValueError(
             f"data for {instruments} covers [{first}, {last}] but start is {start}; "

@@ -65,7 +65,7 @@ def load_backtest_bars(
         columns=[*columns, *FUNDING_COLUMNS],
     )
     # close 同时用于估值和成交，NaN 会让权益静默变成 NaN
-    close = bars.df["close"]
+    close = bars.frame["close"]
     if close.null_count() or not (close.is_finite() & (close > 0)).all():
         raise ValueError(f"close of {instruments} must be positive and finite")
     return bars

@@ -103,11 +103,11 @@ class MarketGrid:
         self.universe = bars.universe
         self.leverage = bars.leverage
         self.instrument_ids: list[str] = (
-            bars.df["instrument_id"].unique().sort().to_list()
+            bars.frame["instrument_id"].unique().sort().to_list()
             if self.universe
             else instruments
         )
-        frame = bars.df
+        frame = bars.frame
         self.membership = None
         self.lookbacks: dict[str, int] = {}
         if factors:

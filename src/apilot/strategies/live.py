@@ -155,7 +155,7 @@ def _strategy_ids(
     pool = UNIVERSES[requested[0]]
     if pool.live is None:
         return {}
-    ids = bars.df["instrument_id"].unique()
+    ids = bars.frame["instrument_id"].unique()
     if pool.series == US_STOCKS:
         # xyz:AAPL-USDC-PERP → AAPL-USD-STOCK
         return {
@@ -176,7 +176,7 @@ def _renamed(bars: Bars, names: Mapping[str, str]) -> Bars:
         return {names.get(iid, iid): v for iid, v in values.items()}
 
     return Bars(
-        bars.df.with_columns(pl.col("instrument_id").replace(names)),
+        bars.frame.with_columns(pl.col("instrument_id").replace(names)),
         keyed(bars.delisted_at),
         bars.universe
         and Universe(
@@ -228,10 +228,10 @@ def decide(
     Raises:
         ValueError: 一根 bar 都没有。
     """
-    if bars.df.is_empty():
+    if bars.frame.is_empty():
         raise ValueError("no closed bars loaded")
     positions = dict(pos_data or {})
-    latest = bars.df["datetime"].dt.epoch("ms").max()
+    latest = bars.frame["datetime"].dt.epoch("ms").max()
     if last_bar_dt is not None and latest <= last_bar_dt:
         return {
             "signals": [],

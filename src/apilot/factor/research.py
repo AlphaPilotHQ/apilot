@@ -73,11 +73,11 @@ def factor_test(
         )
     except (ValueError, KeyError, FileNotFoundError) as exc:
         raise ResearchInputError(f"{type(exc).__name__}: {exc}") from exc
-    membership = bars.universe.mask(bars.df) if bars.universe else None
+    membership = bars.universe.mask(bars.frame) if bars.universe else None
     return [
         asdict(result)
         for result in evaluate_factors(
-            add_predictions(bars.df, factors, snapshots, membership),
+            add_predictions(bars.frame, factors, snapshots, membership),
             factors,
             interval=bar_interval,
             periods=periods,

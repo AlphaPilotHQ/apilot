@@ -137,13 +137,34 @@ def test_dynamic_pool_keeps_history_of_past_members(picked, monkeypatch):
     monkeypatch.setattr(bars, "resolve_universe", lambda *args: members)
 
     loaded = load_bars(["top20pct"], Interval.HOUR, start=START, end_exclusive=END)
-    assert set(loaded.df["instrument_id"]) == {BTC, ETH}
+    assert set(loaded.frame["instrument_id"]) == {BTC, ETH}
     assert loaded.universe is members
     # 日线还没写到末根 bar 所在日：空成分不能当成空池继续跑。
     stale = Universe({START.date(): frozenset({BTC, ETH})})
     monkeypatch.setattr(bars, "resolve_universe", lambda *args: stale)
     with pytest.raises(ValueError, match="not reached"):
         load_bars(["top20pct"], Interval.HOUR, start=START, end_exclusive=END)
+
+
+def test_pool_factors_use_full_history_but_keep_only_members(picked, monkeypatch):
+    """ETH 第二天才进池：它进池那根的涨跌幅接着进池前的价格算，进池前的行不给。原始的表
+    含池外的行，直接取要报错。END 那天才进池的标的不载入。"""
+    first, second = START.date(), (START + timedelta(days=1)).date()
+    asked = []
+
+    def resolve(name, start, end, index):
+        asked.append(end.date())
+        return Universe({first: frozenset({BTC}), second: frozenset({ETH})})
+
+    monkeypatch.setattr(bars, "resolve_universe", resolve)
+    loaded = load_bars("top20pct", Interval.HOUR, start=START, end_exclusive=END)
+
+    rows = loaded.members({"ret": "close / delay(close, 1) - 1"})
+    assert rows["instrument_id"].to_list() == [BTC] * 24 + [ETH] * 24
+    assert rows["ret"][24] == pytest.approx(124.5 / 123.5 - 1)
+    with pytest.raises(TypeError, match="members"):
+        _ = loaded.df
+    assert asked == [second]
 
 
 def test_several_pools_join_day_by_day(picked, monkeypatch):
@@ -157,7 +178,7 @@ def test_several_pools_join_day_by_day(picked, monkeypatch):
 
     def load(*instruments: str):
         return load_bars(
-            list(instruments), Interval.HOUR, start=START, end_exclusive=END
+            ", ".join(instruments), Interval.HOUR, start=START, end_exclusive=END
         )
 
     loaded = load("top20pct", "top50pct")
@@ -165,7 +186,7 @@ def test_several_pools_join_day_by_day(picked, monkeypatch):
         first: frozenset({BTC, ETH}),
         second: frozenset({BTC}),
     }
-    assert set(loaded.df["instrument_id"]) == {BTC, ETH}
+    assert set(loaded.frame["instrument_id"]) == {BTC, ETH}
     with pytest.raises(ValueError, match="same market"):
         load("top20pct", "xyz")
     with pytest.raises(ValueError, match="mixture"):
@@ -267,7 +288,7 @@ def test_pool_member_delisted_before_the_window_is_not_reported(picked, monkeypa
         lambda series, **kwargs: read(series, **kwargs).filter(pl.col("coin") != "ETH"),
     )
     loaded = load_bars(["top20pct"], Interval.HOUR, start=START, end_exclusive=END)
-    assert set(loaded.df["instrument_id"]) == {BTC}
+    assert set(loaded.frame["instrument_id"]) == {BTC}
     assert loaded.delisted_at == {}
 
 

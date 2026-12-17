@@ -107,7 +107,7 @@ def train_model(
         )
     except (ValueError, KeyError, FileNotFoundError) as exc:
         raise ResearchInputError(f"{type(exc).__name__}: {exc}") from exc
-    bars = loaded.df
+    bars = loaded.frame
     membership = loaded.universe.mask(bars) if loaded.universe else None
     del loaded
     if bars["datetime"].max() < finish + horizon * bar_interval.step:
