@@ -2,7 +2,7 @@
 
 import io
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import polars as pl
@@ -279,3 +279,46 @@ def test_xyz_pool_is_the_us_stocks_with_an_xyz_perp(monkeypatch):
     assert members(7) == {"xyz:OLD", "xyz:NEW"}
     assert members(13) == members(30) == {"xyz:OLD", "xyz:NEW"}
     assert max(result.members) == (START + 30 * day).date()
+
+
+def test_index_pool_follows_the_members_of_each_day(monkeypatch):
+    """指数的池取当天的名单：调入当天进、调出当天出，调出后又调回来的中间不算；别的指数的、
+    没有日线的成分不进。"""
+    listed = (datetime(2015, 1, 5), datetime(2026, 6, 30))
+    series = store.Series(
+        "kline/1d/cn",
+        store.MarketSpec(InstrumentKind.STOCK, "CNY"),
+        Interval.DAILY,
+        "year",
+        coins=dict.fromkeys(("KEPT.SS", "SWAP.SS", "NEW.SZ", "OTHER.SZ"), listed),
+    )
+    june, july = date(2026, 6, 15), date(2026, 7, 1)
+    table = io.BytesIO()
+    pl.DataFrame(
+        [
+            ("csi300", "KEPT.SS", date(2015, 1, 5), None),
+            ("csi300", "SWAP.SS", date(2015, 1, 5), june),
+            ("csi300", "SWAP.SS", july, None),
+            ("csi300", "NEW.SZ", june, None),
+            ("csi300", "NOBARS.SZ", june, None),
+            ("csi500", "OTHER.SZ", date(2015, 1, 5), None),
+        ],
+        schema=["index", "symbol", "start", "end"],
+        orient="row",
+    ).write_parquet(table)
+    objects = {"index_members/cn.parquet": table.getvalue()}
+    monkeypatch.setattr(store, "load_index", lambda _: {series.path: series})
+    monkeypatch.setattr(
+        store, "R2Store", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
+    )
+
+    result = resolve_universe("csi300", datetime(2026, 6, 14), datetime(2026, 7, 2))
+
+    def members(day: date) -> set[str]:
+        return {iid.split(".")[0] for iid in result.members[day]}
+
+    assert members(june - timedelta(days=1)) == {"KEPT", "SWAP"}
+    assert members(june) == members(july - timedelta(days=1)) == {"KEPT", "NEW"}
+    assert members(july) == {"KEPT", "NEW", "SWAP"}
+    assert min(result.members) == date(2026, 6, 14)
+    assert max(result.members) == date(2026, 7, 2)

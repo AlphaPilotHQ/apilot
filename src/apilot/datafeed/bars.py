@@ -46,6 +46,7 @@ import polars as pl
 from apilot.constant import InstrumentKind, Interval
 from apilot.datafeed import store
 from apilot.datafeed.universe import (
+    CN_STOCKS,
     HYPERLIQUID_PERPS,
     RESEARCH_SUFFIX,
     UNIVERSES,
@@ -409,7 +410,8 @@ def to_hyperliquid(
         index: ``load_index`` 的结果；不给时有要换的标的才去读。
 
     Raises:
-        LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续（A 股都没有）；参数是它的 id。
+        LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续（A 股和 A 股的池都
+            没有）；参数是它的 id 或池名。
     """
     stock = f"-{InstrumentKind.STOCK}"
     listed: dict[str, str] = {}
@@ -433,7 +435,10 @@ def to_hyperliquid(
     mapped = []
     for instrument in instruments:
         if instrument in UNIVERSES:
-            mapped.append(UNIVERSES[instrument].live or instrument)
+            pool = UNIVERSES[instrument]
+            if pool.series == CN_STOCKS:
+                raise LookupError(instrument)
+            mapped.append(pool.live or instrument)
         elif instrument.endswith(stock) or is_research(instrument):
             if instrument not in listed:
                 raise LookupError(instrument)

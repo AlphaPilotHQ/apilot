@@ -848,7 +848,8 @@ def test_live_runs_trade_the_hyperliquid_counterparts_of_composite_data() -> Non
     assert bars.to_hyperliquid(["all_top20pct"], index) == ["top20pct"]
     # 美股的池实盘时交易 xyz 上的美股永续
     assert bars.to_hyperliquid(["us_top500"], index) == ["xyz"]
-    for gone in ("FTT-USD-PERP", "CVX-USD-PERP"):
+    # A 股的池没有能交易的永续，不能当成本来就在交易所的池放行
+    for gone in ("FTT-USD-PERP", "CVX-USD-PERP", "csi300"):
         with pytest.raises(LookupError, match=gone):
             bars.to_hyperliquid([gone], index)
 

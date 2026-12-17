@@ -1,10 +1,14 @@
-"""预定义池：按历史日线计算成分，不保存另一份派生数据。
+"""预定义池：成分按历史日线计算，或取指数当时的成分，不保存另一份派生数据。
 
 ``top*pct`` 按 Hyperliquid 永续排名；``all_top*pct`` 按综合行情（统一行情，
 ``{币}-USD-PERP``）排名，历史更长，实盘时换成同一档的 Hyperliquid 池；``xyz`` 是 xyz 上
 标的为美股的永续，不排名；``us_top*`` 是按成交额排名的前若干只美股（不含 ETF），实盘时
 换成 ``xyz``。不用标普 500 成分：2026-11-28 xyz 的 56 只美股永续里标普只覆盖 31 只，
 ``us_top100`` / ``us_top500`` / ``us_top1000`` 分别覆盖 36 / 45 / 48 只。
+
+``csi300``、``csi500``、``csi1000`` 是沪深 300、中证 500、中证 1000 当时的成分，不能实盘。A 股
+不按成交额排名：2016-03 至 2026-12 成交额前 300 每年换掉一半、每月等权亏 63%，同期沪深 300
+成分股赚 19%，排在前面的多是当时被炒的股票。
 """
 
 from __future__ import annotations
@@ -37,16 +41,18 @@ class Pool:
         top: 按 30 根日线的日均成交额从高到低取前百分之几（``by_count`` 时是前几只）；
             百分比的 100 是全部，不排名。
         series: 排名用的日线，成分都是它里面的 coin。
-        live: 实盘时换成的池；成分本身就在交易所交易的为 None。
+        live: 实盘时换成的池；成分本身就在交易所交易的、不能实盘的（A 股）为 None。
         by_count: ``top`` 是只数：股票能取到日线的家数随年份变化很大（非 ETF 2016 年约
             4,550 只、2022 年约 8,480 只、现在约 6,920 只，数据源早年缺后来退市的公司），
             按百分比取的话池子大小跟着数据覆盖变。
+        index_name: 成分取指数成分表（``index_members``）里的这个指数，不排名。
     """
 
     top: int
     series: str
     live: str | None = None
     by_count: bool = False
+    index_name: str | None = None
 
     @property
     def dex(self) -> str:
@@ -61,6 +67,7 @@ _RESEARCH = "kline/1d/crypto"
 XYZ_PERPS = "kline/1d/xyz"
 #: 美股日线：xyz 永续的行读它里面的（``xyz_stock``）
 US_STOCKS = "kline/1d/us"
+CN_STOCKS = "kline/1d/cn"
 #: xyz 上的美股指数永续 → (读的 ETF, 一个合约单位是几份)：标价约是 ETF 的这么多倍，
 #: 2025-10 至 2026-12 收盘比的中位数 SP500 / SPY 10.03、XYZ100 / QQQ 41.09
 XYZ_INDEXES = {"xyz:SP500": ("SPY", 10), "xyz:XYZ100": ("QQQ", 41)}
@@ -76,6 +83,10 @@ UNIVERSES: dict[str, Pool] = {
     **{
         f"us_top{top}": Pool(top, US_STOCKS, live="xyz", by_count=True)
         for top in (100, 500, 1000)
+    },
+    **{
+        name: Pool(100, CN_STOCKS, index_name=name)
+        for name in ("csi300", "csi500", "csi1000")
     },
 }
 
@@ -127,13 +138,13 @@ def resolve_universe(
 
     永续的池里，只能逐仓的币（杠杆 1）照常参与排名、但不进成分：池里的币都能加杠杆，
     其他币的成分不受影响。股票的池不收 ETF，按交易日排名；周末和休市日沿用最近一个
-    交易日算出的成分。
+    交易日算出的成分。指数的池直接取那天的成分，不排名。
 
     Args:
         name: UNIVERSES 中的精确名称。
         start: 需要的第一天，包含因子预热。
-        end: 需要的最后一天。永续的池日线还没写到的日期没有成分；股票的池（含 xyz）
-            沿用最近的成分。
+        end: 需要的最后一天。永续的池日线还没写到的日期没有成分；股票的池（含 xyz、
+            指数）沿用最近的成分。
         index: 和行情加载共用的挂牌表与采集进度。
 
     Returns:
@@ -153,6 +164,8 @@ def resolve_universe(
     series = index[pool.series]
     if pool.series == XYZ_PERPS:
         return _xyz_stocks(series, index[US_STOCKS], start, end)
+    if pool.index_name:
+        return _index_members(pool.index_name, series, reader, start, end)
     stocks = series.market.kind is InstrumentKind.STOCK
     coins = list(series.coins)
     if stocks:
@@ -201,6 +214,13 @@ def _every_day(
     return filled
 
 
+def _days(start: datetime, end: datetime) -> list[date]:
+    """``start`` 到 ``end`` 的每一天，含两头。"""
+    return [
+        start.date() + i * _DAY for i in range((end.date() - start.date()).days + 1)
+    ]
+
+
 def trading_days(file: pl.DataFrame) -> pl.DataFrame:
     """一个股票年份文件去掉非交易日的行。
 
@@ -235,10 +255,30 @@ def _xyz_stocks(
                 if (lo + _LAG).date() <= day
                 and (hi == latest or day <= (hi + _LAG).date())
             )
-            for day in (
-                start.date() + i * _DAY
-                for i in range((end.date() - start.date()).days + 1)
-            )
+            for day in _days(start, end)
+        }
+    )
+
+
+def _index_members(
+    name: str,
+    series: store.Series,
+    reader: store.ByteSource,
+    start: datetime,
+    end: datetime,
+) -> Universe:
+    """指数 ``name`` 每天的成分。调样提前公布，生效那天起就按新名单；没有日线的成分不要。"""
+    spans = store.read_parquet(reader, f"index_members/{series.venue}.parquet").filter(
+        pl.col("index") == name, pl.col("symbol").is_in(list(series.coins))
+    )
+    members = [
+        (series.market.instrument(symbol).id, first, after or date.max)
+        for symbol, first, after in spans.select("symbol", "start", "end").iter_rows()
+    ]
+    return Universe(
+        {
+            day: frozenset(iid for iid, first, after in members if first <= day < after)
+            for day in _days(start, end)
         }
     )
 
