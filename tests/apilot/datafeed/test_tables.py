@@ -1,4 +1,4 @@
-"""读股票整表：按代码取行、报表跨财年拼起来。"""
+"""读股票整表：按代码取行、按年分的文件拼起来。"""
 
 from __future__ import annotations
 
@@ -21,8 +21,10 @@ def _parquet(**columns: list) -> bytes:
 def objects(monkeypatch) -> dict[str, bytes]:
     objects = {
         "profile/us.parquet": _parquet(symbol=["AAPL", "MSFT"], sector=["T", "T"]),
-        "income/us/2023.parquet": _parquet(symbol=["AAPL", "MSFT"], revenue=[1.0, 2.0]),
-        "income/us/2024.parquet": _parquet(symbol=["AAPL"], revenue=[3.0]),
+        "financials/cn/2023.parquet": _parquet(
+            symbol=["600519.SS", "000001.SZ"], value=[1.0, 2.0]
+        ),
+        "financials/cn/2024.parquet": _parquet(symbol=["600519.SS"], value=[3.0]),
     }
 
     def get_bytes(key: str) -> bytes:
@@ -34,13 +36,14 @@ def objects(monkeypatch) -> dict[str, bytes]:
     return objects
 
 
-def test_statements_span_fiscal_years_and_skip_years_without_a_file(objects):
-    """报表一个财年一个文件：默认读到明年，还没人披露的财年没有文件，不能因此读不出来。"""
-    income = tables.load_table("us", "income", symbols=["AAPL"])
-    assert income.rows() == [("AAPL", 1.0), ("AAPL", 3.0)]
-    assert tables.load_table("us", "income", years=[2023]).height == 2
-    with pytest.raises(FileNotFoundError, match="income"):
-        tables.load_table("us", "income", years=[2010])
+def test_yearly_files_are_joined_and_years_without_a_file_are_skipped(objects):
+    """报表底层表一年一个文件：默认读到明年，还没有公告的年份没有文件，不能因此读不出来。
+    A 股的按代码存，没有代码对应表。"""
+    rows = tables.load_table("cn", "financials", symbols=["600519.SS"])
+    assert rows.rows() == [("600519.SS", 1.0), ("600519.SS", 3.0)]
+    assert tables.load_table("cn", "financials", years=[2023]).height == 2
+    with pytest.raises(FileNotFoundError, match="financials"):
+        tables.load_table("cn", "financials", years=[2010])
 
 
 def test_insider_trades_are_read_by_ticker_and_filing_year(objects):
@@ -99,15 +102,4 @@ def test_financials_are_read_by_ticker_through_the_cik_mapping(objects):
     assert tables.load_table("us", "financials", years=[2025]).sort("cik").rows() == [
         ("XOM", "0000034088", 1.0),
         ("BBBY", "0000886158", 2.0),
-    ]
-
-
-def test_cn_financials_are_read_by_ticker(objects):
-    """A 股的报表底层表按代码存，没有代码对应表。"""
-    objects["financials/cn/2026.parquet"] = _parquet(
-        symbol=["600519.SS", "000001.SZ"], value=[1.0, 2.0]
-    )
-
-    assert tables.load_table("cn", "financials", symbols=["600519.SS"]).rows() == [
-        ("600519.SS", 1.0)
     ]

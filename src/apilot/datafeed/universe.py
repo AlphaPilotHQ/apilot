@@ -224,7 +224,7 @@ def _days(start: datetime, end: datetime) -> list[date]:
 def trading_days(file: pl.DataFrame) -> pl.DataFrame:
     """一个股票年份文件去掉非交易日的行。
 
-    数据源会在休市日给少数代码返回行（FMP 这样过）：留着的话那几天的截面只有零星几只。
+    数据源会在休市日给少数代码返回行：留着的话那几天的截面只有零星几只。
     一天里有行情的代码数不到这一年常态的一半，就不是交易日。
     """
     listed = pl.len().over("datetime")

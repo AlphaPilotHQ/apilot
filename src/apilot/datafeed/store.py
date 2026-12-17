@@ -24,8 +24,8 @@ index：写入只会扩大 coin 区间，改挂（``SeriesWriter.move``）缩小
         "coins": {"BTC": ["2023-11-04T06:00:00", "2026-09-07T23:00:00"], ...},
         "delisted": ["FTM", ...], "leverage": {"BTC": 20, ...},
         "synced_until": "2026-09-08T00:00:00"}},
-     "tables": {"income/us": {
-        "columns": ["symbol", ...], "periods": ["2015", ...],
+     "tables": {"insider/us": {
+        "columns": ["cik", ...], "periods": ["2015", ...],
         "updated": "2026-11-30T02:01:34"}}}
 
 ``delisted`` 与 ``leverage`` 是交易所的挂牌状态，不随行情折叠：写端每轮整份覆盖。
@@ -39,7 +39,7 @@ index：写入只会扩大 coin 区间，改挂（``SeriesWriter.move``）缩小
 （宏观数据）不属于任何标的：coin 是 ``global``，每个时刻一行，接到所有标的上；venue 照样
 是它所属的国家（``treasury/1d/us``）。
 
-参考表（``tables``）不按 (时间, coin) 排，列名照数据源，回测不读、给研究用（读法见
+参考表（``tables``）不按 (时间, coin) 排，回测不读、给研究用（读法见
 ``apilot.datafeed.tables``）。
 """
 

@@ -1,10 +1,8 @@
-"""股票的整表数据：标的资料、报表、指标、预期、财报与分红事件等。
+"""股票的整表数据：标的资料、报表、指标、财报与分红事件等。
 
 参考表（``store.Table``，登记在 index 的 ``tables`` 里）：采集器写到 ``{表}/{市场}.parquet``，
-三张财报按财年、内部人交易按披露年份、报表底层表按受理（A 股：公告）年份分文件
-（``{表}/{市场}/{年}.parquet``）。列名照数据源 FMP 的原样；美股的分红表来自 Alpaca，报表底层表
-（``financials``）、内部人交易（``insider``）来自 SEC，A 股的报表底层表来自巨潮的定期报告原文，
-列是采集器定的（``collector.stock``）。
+内部人交易（``insider``）按披露年份、报表底层表（``financials``）按受理（A 股：公告）年份分
+文件（``{表}/{市场}/{年}.parquet``）。
 
 美股的报表底层表、内部人交易按公司编号（``cik``）存，代码会改名、会给别家，读的时候按代码
 对应表（``ciks``）换成代码；内部人交易表里自带的 ``symbol`` 是申报里写的，读出来换成对应表的。
@@ -22,7 +20,7 @@ import polars as pl
 from apilot.datafeed import store
 
 #: 按年分文件的参考表
-YEARLY = ("income", "balance", "cashflow", "insider", "financials")
+YEARLY = ("insider", "financials")
 #: 按公司编号存的表：(市场, 表)
 BY_CIK = (("us", "financials"), ("us", "insider"))
 #: 年度文件从这一年起：SEC 的 XBRL 财务数据从 2009 年起
@@ -40,11 +38,11 @@ def load_table(
 
     Args:
         market: ``us`` 或 ``cn``。
-        table: 表名，如 ``profile``、``income``、``metrics_ttm``。
+        table: 表名，如 ``profile``、``financials``、``metrics_ttm``。
         symbols: 只要这些代码的行；默认全部。按公司编号存的表（``BY_CIK``）给了代码时，
             结果的 ``symbol`` 是给的代码（同一家公司的几个代码各一份）；没给时是这家公司最近
             一段用的代码。
-        years: 财报按财年、内部人交易按披露年份、报表底层表按受理（A 股：公告）年份筛选。默认从
+        years: 内部人交易按披露年份、报表底层表按受理（A 股：公告）年份筛选。默认从
             ``FIRST_YEAR`` 到明年，跳过还没有文件的年份。
 
     Raises:
