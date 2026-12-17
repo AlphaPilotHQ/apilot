@@ -45,7 +45,7 @@ def load_backtest_bars(
     （``get_values``）与因子，不撮合、不调 ``on_data``、不写入日度结果。
 
     Args:
-        instruments: 标的 id 列表，或只含一个预定义 universe 名称。
+        instruments: 同 ``load_bars``。
         interval: K 线周期（目标回测粒度）。
         start: 正式回测起点（含）。
         end: 正式回测终点（含）。

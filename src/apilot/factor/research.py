@@ -43,7 +43,7 @@ def factor_test(
 
     Args:
         factors: 因子名到 DSL 表达式的映射。
-        instruments: 固定标的清单或只含一个动态池名的列表。
+        instruments: 同 ``load_bars``。
         interval: K 线周期。
         start: 检验起点，ISO datetime，包含。
         end: 最后一根可用于结算的 bar 时间，ISO datetime，包含。
@@ -101,7 +101,7 @@ def backtest(
 
     Args:
         strategy_code: 模型写的策略源码。
-        instruments: 固定标的清单或只含一个动态池名的列表。
+        instruments: 同 ``load_bars``。
         interval: K 线周期。
         start: 回测起点，ISO datetime，包含。
         end: 回测终点，ISO datetime，包含。

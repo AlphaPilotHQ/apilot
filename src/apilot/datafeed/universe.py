@@ -91,6 +91,25 @@ UNIVERSES: dict[str, Pool] = {
 }
 
 
+def pools_of(instruments: list[str]) -> list[Pool]:
+    """``instruments`` 写的是池名时给出这些池，是标的 id 时为空。
+
+    几个池合在一起用（成分取并集）得是同一条日线的：别的市场交易日、计价和实盘去处都不同。
+
+    Raises:
+        ValueError: 池名和标的 id 混写，或几个池不是同一个市场的。
+    """
+    pools = [UNIVERSES[i] for i in instruments if i in UNIVERSES]
+    if pools and len(pools) < len(instruments):
+        raise ValueError("use universe names or instruments, not a mixture")
+    if len({pool.series for pool in pools}) > 1:
+        raise ValueError(
+            f"universes {', '.join(instruments)} are not of the same market and "
+            "cannot be combined"
+        )
+    return pools
+
+
 def xyz_stock(coin: str) -> tuple[str, int]:
     """xyz 永续的 coin → (它读的美股代码, 一个合约单位是几股)：``xyz:AAPL`` →
     ``("AAPL", 1)``；指数永续读跟踪那个指数的 ETF，``xyz:SP500`` → ``("SPY", 10)``。"""
@@ -107,6 +126,16 @@ class Universe:
     """日期 → 当日成分。"""
 
     members: dict[date, frozenset[str]]
+
+    def __or__(self, other: Universe) -> Universe:
+        """每天的成分取并集。"""
+        none = frozenset[str]()
+        return Universe(
+            {
+                day: self.members.get(day, none) | other.members.get(day, none)
+                for day in self.members.keys() | other.members.keys()
+            }
+        )
 
     def at(self, dt: datetime) -> frozenset[str]:
         """``dt`` 所在生效日的成分。"""

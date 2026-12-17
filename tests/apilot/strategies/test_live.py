@@ -220,7 +220,7 @@ class TestRunLive:
         ):
             result = run_live(
                 AppleStrategy,
-                symbol="us_top1000",
+                symbol="sp500,us_top1000",
                 interval="1d",
                 equity=1_010.0,
                 pos_data={perp: 2.0},

@@ -38,7 +38,9 @@ import io
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import reduce
 from math import ceil
+from operator import or_
 
 import numpy as np
 import polars as pl
@@ -49,11 +51,11 @@ from apilot.datafeed.universe import (
     CN_STOCKS,
     HYPERLIQUID_PERPS,
     RESEARCH_SUFFIX,
-    UNIVERSES,
     US_STOCKS,
     XYZ_PERPS,
     Universe,
     is_research,
+    pools_of,
     resolve_universe,
     trading_days,
     xyz_stock,
@@ -401,18 +403,25 @@ def to_hyperliquid(
     """实盘在 Hyperliquid 交易的标的：池换成它实盘用的池（``all_top80pct`` →
     ``top80pct``，``us_top1000`` → ``xyz``），综合标的换成同一个币在 Hyperliquid 的永续
     （``PEPE-USD-PERP`` → ``kPEPE-USDC-PERP``），美股换成 xyz 上以它为标的的永续
-    （``AAPL-USD-STOCK`` → ``xyz:AAPL-USDC-PERP``），其余原样，顺序一一对应。
+    （``AAPL-USD-STOCK`` → ``xyz:AAPL-USDC-PERP``），其余原样。标的一一对应；几个池换成
+    同一个的只留一个（``sp500``、``us_top1000`` → ``xyz``）。
 
     换的前后读的是同一份行情，只差合约单位；池的成分按各自的成交额排名，不一样。
 
     Args:
-        instruments: 标的 id 或池名。
+        instruments: 同 ``load_bars``。
         index: ``load_index`` 的结果；不给时有要换的标的才去读。
 
     Raises:
         LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续（A 股和 A 股的池都
             没有），或池已经删掉；参数是它的 id 或池名。
+        ValueError: 同 ``pools_of``。
     """
+    if pools := pools_of(instruments):
+        if pools[0].series == CN_STOCKS:
+            raise LookupError(instruments[0])
+        traded = [p.live or i for p, i in zip(pools, instruments, strict=True)]
+        return list(dict.fromkeys(traded))
     stock = f"-{InstrumentKind.STOCK}"
     listed: dict[str, str] = {}
     if any(is_research(i) for i in instruments):
@@ -434,12 +443,9 @@ def to_hyperliquid(
         }
     mapped = []
     for instrument in instruments:
-        if "-" not in instrument:  # 标的 id 都带 -，不带的是池名
-            pool = UNIVERSES.get(instrument)
-            if pool is None or pool.series == CN_STOCKS:
-                raise LookupError(instrument)
-            mapped.append(pool.live or instrument)
-        elif instrument.endswith(stock) or is_research(instrument):
+        if "-" not in instrument:  # 标的 id 都带 -，不带的是已经删掉的池
+            raise LookupError(instrument)
+        if instrument.endswith(stock) or is_research(instrument):
             if instrument not in listed:
                 raise LookupError(instrument)
             mapped.append(listed[instrument])
@@ -590,9 +596,9 @@ def klines_synced(
         ValueError: 同 ``_pick_source``。
     """
     klines = _klines(index)
-    if len(instruments) == 1 and instruments[0] in UNIVERSES:
+    if pools := pools_of(instruments):
         # 成分都出自池子排名用的那条日线；不用解析当日成分，来源是同一批
-        pool = index[UNIVERSES[instruments[0]].series]
+        pool = index[pools[0].series]
         klines = [s for s in klines if s.market == pool.market]
         served = _served(klines, interval)
         instruments = [iid for iid in pool.instrument_ids if iid in served]
@@ -856,7 +862,7 @@ def load_bars(
     """按标的与粒度选来源，加载 ``[start, end_exclusive)`` 并对齐到 ``interval``。
 
     Args:
-        instruments: 标的 id 列表，或只含一个预定义 universe 名称。
+        instruments: 标的 id 列表，或同一个市场的几个池名，成分每天取并集。
         interval: 目标粒度。
         start: 含起始（naive UTC）。
         end_exclusive: 不含结束（naive UTC）；实盘是决策 bar 的收盘。
@@ -868,7 +874,7 @@ def load_bars(
         目标粒度的 bars 与已退市标的的末根时间。
 
     Raises:
-        ValueError: 有标的没有来源、来源无法提供该粒度、交易日历不同的市场混用、
+        ValueError: 同 ``pools_of``；有标的没有来源、来源无法提供该粒度、交易日历不同的市场混用、
             某个来源在窗口内没有任何 bar；动态池的日线还没写到末根 bar 所在日；
             ``表名.列名`` 的表是行情 series、哪个市场都没有，或表里没有这一列。
         DataNotReadyError: 实盘时有 series 还没采到决策 bar。
@@ -877,8 +883,10 @@ def load_bars(
     klines = _klines(index)
     universe = None
     held = set(held_instruments)
-    if len(instruments) == 1 and instruments[0] in UNIVERSES:
-        universe = resolve_universe(instruments[0], start, end_exclusive, index)
+    if pools_of(instruments):
+        universe = reduce(
+            or_, (resolve_universe(i, start, end_exclusive, index) for i in instruments)
+        )
         # 成分是点时的：本粒度数据起点前就退市的成员没有来源，同其他标的起点前一样没有 bar
         served = _served(klines, interval)
         instruments = sorted(

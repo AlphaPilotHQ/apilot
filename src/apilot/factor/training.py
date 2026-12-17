@@ -78,7 +78,7 @@ def train_model(
         algorithm: 模型种类，参数用默认值，不对外开放调参。
         groups: 显式选择的内置组。
         factors: 自定义表达式；与组展开后一起冻结。
-        instruments: 固定清单或单个动态池名。
+        instruments: 同 ``load_bars``。
         interval: K 线周期。
         start: 请求区间起点，含，naive UTC。
         end: 请求区间终点，含，naive UTC。

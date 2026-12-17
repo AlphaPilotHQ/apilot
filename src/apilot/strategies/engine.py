@@ -89,7 +89,7 @@ class MarketGrid:
         """
         Args:
             bars: 已加载的 bar，含预热历史。
-            instruments: 加载时请求的标的：id 列表，或只含一个动态池名称。
+            instruments: 同 ``load_bars``。
             interval: K 线周期。
             factors: 策略声明的 ``{因子名: DSL 表达式}``。
             models: 因子里 ``predict()`` 引用的冻结模型，调用方按权限取出。

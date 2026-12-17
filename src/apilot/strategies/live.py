@@ -209,7 +209,7 @@ def decide(
     Args:
         strategy: 策略源码或策略类，见 ``run_bar``。
         bars: 已收盘的 bar，最后一根是决策 bar；带各标的的杠杆。
-        instruments: 加载时请求的标的：id 列表，或只含一个动态池名称。
+        instruments: 同 ``load_bars``。
         interval: K 线周期。
         steps: 各标的的数量步长。
         equity: 账户净值（USDC total + 现货市值）。

@@ -146,6 +146,32 @@ def test_dynamic_pool_keeps_history_of_past_members(picked, monkeypatch):
         load_bars(["top20pct"], Interval.HOUR, start=START, end_exclusive=END)
 
 
+def test_several_pools_join_day_by_day(picked, monkeypatch):
+    """几个池合在一起用，每天的成分是它们当天的并集；别的市场的池、单个标的不能混进来。"""
+    first, second = START.date(), (START + timedelta(days=1)).date()
+    pools = {
+        "top20pct": Universe({first: frozenset({BTC}), second: frozenset({BTC})}),
+        "top50pct": Universe({first: frozenset({BTC, ETH}), second: frozenset()}),
+    }
+    monkeypatch.setattr(bars, "resolve_universe", lambda name, *_: pools[name])
+
+    def load(*instruments: str):
+        return load_bars(
+            list(instruments), Interval.HOUR, start=START, end_exclusive=END
+        )
+
+    loaded = load("top20pct", "top50pct")
+    assert loaded.universe.members == {
+        first: frozenset({BTC, ETH}),
+        second: frozenset({BTC}),
+    }
+    assert set(loaded.df["instrument_id"]) == {BTC, ETH}
+    with pytest.raises(ValueError, match="same market"):
+        load("top20pct", "xyz")
+    with pytest.raises(ValueError, match="mixture"):
+        load("top20pct", ETH)
+
+
 def _load(instruments: list[str], interval: Interval):
     return load_bars(instruments, interval, start=START, end_exclusive=END)
 
@@ -547,7 +573,7 @@ def test_poller_checks_the_kline_source_each_instrument_will_read(picked, monkey
     assert klines_synced(stocks, [TSLA], Interval.DAILY, END)
     assert klines_synced(stocks, ["xyz"], Interval.DAILY, END)
     daily = synced("kline/1d/crypto")
-    assert klines_synced(daily, ["top20pct"], Interval.DAILY, END)
+    assert klines_synced(daily, ["top20pct", "top50pct"], Interval.DAILY, END)
 
 
 def test_next_poll_uses_the_new_listing_for_the_same_series_path():
@@ -842,13 +868,12 @@ def test_live_runs_trade_the_hyperliquid_counterparts_of_composite_data() -> Non
     )
     index = {perps.path: perps}
     assert bars.to_hyperliquid(
-        ["all_top80pct", "PEPE-USD-PERP", "BTC-USD-PERP", "ETH-USDC-PERP", "xyz"],
-        index,
-    ) == ["top80pct", "kPEPE-USDC-PERP", "BTC-USDC-PERP", "ETH-USDC-PERP", "xyz"]
+        ["PEPE-USD-PERP", "BTC-USD-PERP", "ETH-USDC-PERP"], index
+    ) == ["kPEPE-USDC-PERP", "BTC-USDC-PERP", "ETH-USDC-PERP"]
     assert bars.to_hyperliquid(["all_top20pct"], index) == ["top20pct"]
-    # 美股的池实盘时交易 xyz 上的美股永续
-    assert bars.to_hyperliquid(["us_top1000"], index) == ["xyz"]
-    assert bars.to_hyperliquid(["sp500"], index) == ["xyz"]
+    assert bars.to_hyperliquid(["xyz"], index) == ["xyz"]
+    # 美股的池实盘时都交易 xyz 上的美股永续，合在一起用也只是一个池
+    assert bars.to_hyperliquid(["sp500", "us_top1000"], index) == ["xyz"]
     # A 股的池没有能交易的永续；旧回测里还有已经删掉的池（us_top500），放行的话开了实盘
     # 每一轮都报错
     for gone in ("FTT-USD-PERP", "CVX-USD-PERP", "csi300", "us_top500"):
