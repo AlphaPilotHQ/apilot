@@ -20,7 +20,7 @@ from apilot.strategies.strategy import StrategySource
 
 #: 策略代码出错时回给模型的 traceback 尾部行数
 _ERROR_TAIL_LINES = 80
-# 成交明细独立成 backtest_trade 集合后没有文档大小上限，这里只挡住失控的量级：
+# 成交明细和报告分开存，没有文档大小上限，这里只挡住失控的量级：
 # 实测 1h × 28 标的两年是 22 万笔。超出只回传前 N 笔，统计仍按全部成交。
 _MAX_RETURNED_TRADES = 1_000_000
 
