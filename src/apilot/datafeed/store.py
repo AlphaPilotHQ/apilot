@@ -245,8 +245,10 @@ def _dump_series(series: Series) -> dict[str, Any]:
     }
 
 
-def _load(source: ByteSource) -> tuple[dict[str, Series], dict[str, Table]]:
-    """还没写过任何数据的桶没有 index，当作空的。"""
+def load_series_and_tables(
+    source: ByteSource,
+) -> tuple[dict[str, Series], dict[str, Table]]:
+    """从同一份 ``index.json`` 读行情和参考表。还没写过数据的桶没有 index，当作空的。"""
     try:
         raw = json.loads(source.get_bytes(INDEX_KEY))
     except FileNotFoundError:
@@ -267,12 +269,12 @@ def _load(source: ByteSource) -> tuple[dict[str, Series], dict[str, Table]]:
 
 def load_index(source: ByteSource) -> dict[str, Series]:
     """读 ``index.json`` 里的 series：path → Series。"""
-    return _load(source)[0]
+    return load_series_and_tables(source)[0]
 
 
 def load_tables(source: ByteSource) -> dict[str, Table]:
     """读 ``index.json`` 里的参考表：path → Table。"""
-    return _load(source)[1]
+    return load_series_and_tables(source)[1]
 
 
 def read_series(
@@ -808,7 +810,7 @@ def _edit_index(
 ) -> None:
     """持锁读 index，``edit`` 就地改，变了才写回。"""
     with _INDEX_LOCK:
-        series, tables = _load(store)
+        series, tables = load_series_and_tables(store)
         before = (dict(series), dict(tables))
         edit(series, tables)
         if (series, tables) == before:
