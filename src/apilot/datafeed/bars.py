@@ -38,7 +38,7 @@ from __future__ import annotations
 import io
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import reduce
 from math import ceil
 from operator import or_
@@ -912,10 +912,10 @@ def _within(start: datetime, end_exclusive: datetime) -> pl.Expr:
 
 def load_bars(
     instruments: str | list[str],
-    interval: Interval,
+    interval: Interval | str,
     *,
-    start: datetime,
-    end_exclusive: datetime,
+    start: datetime | str,
+    end_exclusive: datetime | str | None = None,
     columns: Iterable[str] = (),
     live: bool = False,
     held_instruments: Iterable[str] = (),
@@ -924,9 +924,10 @@ def load_bars(
 
     Args:
         instruments: 标的 id，或同一个市场的几个池名，成分每天取并集；列表或逗号分隔。
-        interval: 目标粒度。
-        start: 含起始（naive UTC）。
-        end_exclusive: 不含结束（naive UTC）；实盘是决策 bar 的收盘。
+        interval: 目标粒度，或它的值（``"1d"``）。
+        start: 含起始（naive UTC，或 ISO 格式的字符串）。
+        end_exclusive: 不含结束（同 ``start``）；实盘是决策 bar 的收盘。默认是现在这根 bar
+            的开盘：更粗的粒度由细粒度合成，不取整的话最后一根是半根。
         columns: ``BASE_COLUMNS`` 之外还要的登记列，或扩展因子表的 ``表名.列名``。
         live: 实盘传入：要读的每条行情 series，采集器都得已经采到 ``end_exclusive``。
         held_instruments: 动态池仍需估值和平仓的持仓标的。
@@ -935,13 +936,20 @@ def load_bars(
         目标粒度的 bars 与已退市标的的末根时间。
 
     Raises:
-        ValueError: 同 ``pools_of``；有标的没有来源、来源无法提供该粒度、交易日历不同的市场混用、
+        ValueError: 同 ``pools_of``；粒度或日期写错；有标的没有来源、来源无法提供该粒度、交易日历不同的市场混用、
             某个来源在窗口内没有任何 bar；动态池的日线还没写到末根 bar 所在日；
             ``表名.列名`` 的表是行情 series、哪个市场都没有，或表里没有这一列。
         DataNotReadyError: 实盘时有 series 还没采到决策 bar。
     """
     if isinstance(instruments, str):
         instruments = [i.strip() for i in instruments.split(",")]
+    interval = Interval(interval)
+    if isinstance(start, str):
+        start = datetime.fromisoformat(start)
+    if end_exclusive is None:
+        end_exclusive = floor_time(datetime.now(UTC).replace(tzinfo=None), interval)
+    elif isinstance(end_exclusive, str):
+        end_exclusive = datetime.fromisoformat(end_exclusive)
     index = load_index()
     klines = _klines(index)
     universe = None

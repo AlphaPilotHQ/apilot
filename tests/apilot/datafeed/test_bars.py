@@ -205,6 +205,21 @@ def test_coarsest_divisible_source_when_no_native(picked):
     assert bars.df["datetime"].to_list()[:2] == [START, START + timedelta(hours=4)]
 
 
+def test_default_end_leaves_out_the_bar_still_open(picked, monkeypatch):
+    """不给结束时间就读到现在：4h 由 1h 合成，13:30 时 12:00 那根只有两小时，不能当整根给。"""
+
+    class Now(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2024, 1, 1, 13, 30, tzinfo=tz)
+
+    monkeypatch.setattr(bars, "datetime", Now)
+    loaded = load_bars(BTC, "4h", start="2024-01-01")
+    assert loaded.df["datetime"].to_list() == [
+        START + timedelta(hours=h) for h in (0, 4, 8)
+    ]
+
+
 def test_every_instrument_must_get_the_interval(picked):
     # SOL 只有 1d → 只有 SOL 给不了 4h，报错只点名 SOL
     with pytest.raises(ValueError, match="4h for 'SOL-USDC-PERP'"):
