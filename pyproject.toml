@@ -5,11 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "apilot"
 version = "0.5.0"
-description = "The strategy, backtest and factor engine behind AlphaPilot"
+description = "Open-source quant trading engine with free financial data for crypto, US and China stocks"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
+keywords = ["quant", "backtesting", "algorithmic-trading", "factor-investing", "market-data", "crypto", "stocks"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
 dependencies = [
     "pydantic>=2.12.5",
     # 2.x 的分批预测与整表预测对不上（test_prediction），没适配前不放开
@@ -23,6 +33,9 @@ dependencies = [
 [project.urls]
 Homepage = "https://www.alphapilot.tech"
 Repository = "https://github.com/AlphaPilotHQ/apilot"
+Data = "https://www.alphapilot.tech/data"
+Issues = "https://github.com/AlphaPilotHQ/apilot/issues"
+Changelog = "https://github.com/AlphaPilotHQ/apilot/releases"
 
 [project.optional-dependencies]
 # 模型训练与预测：LightGBM 及其 Arrow 输入
