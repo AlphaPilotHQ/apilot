@@ -526,36 +526,147 @@ def test_r2_update_keeps_what_another_process_wrote_in_between(
     assert objects == [first, b"other", b"other+mine"]
 
 
-def test_public_store_redownloads_when_the_body_breaks_off(monkeypatch):
-    """连接池只重试到收到响应头，读响应体时断开要自己重下：两种断法各来一次，第三次拿到完整内容。"""
-    breaks = [
-        requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead"),
-        requests.ConnectionError("Read timed out"),
-    ]
-    urls = []
+class _Response:
+    """一次响应：先给出这些块，再按 ``broken`` 断开。"""
 
-    def get(url, **_):
-        urls.append(url)
-        if breaks:
-            raise breaks.pop(0)
-        return SimpleNamespace(
-            status_code=200, content=b"full", raise_for_status=lambda: None
-        )
+    def __init__(self, status, chunks=(), etag="", broken=None):
+        self.status_code = status
+        self.headers = {"ETag": etag}
+        self._chunks, self._broken = chunks, broken
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, _size):
+        yield from self._chunks
+        if self._broken:
+            raise self._broken
+
+
+def _serve(monkeypatch, cache: str, *responses) -> tuple[store.PublicStore, list]:
+    """按顺序回这些响应（异常就是还没收到响应头就断了），记下每次请求带的头。"""
+    monkeypatch.setenv("APILOT_CACHE_DIR", cache)
     reader = store.PublicStore()
+    queue, sent = list(responses), []
+
+    def get(url, *, headers, **_):
+        sent.append(headers)
+        reply = queue.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
     monkeypatch.setattr(reader._session, "get", get)
     monkeypatch.setattr(store.time, "sleep", lambda _: None)
+    return reader, sent
+
+
+def test_public_store_resumes_where_the_body_broke_off(monkeypatch):
+    """连接池只重试到收到响应头，读响应体时断开要自己接着下：从断开处续，不从头重下。"""
+    broken = requests.exceptions.ChunkedEncodingError("IncompleteRead")
+    reader, sent = _serve(
+        monkeypatch,
+        "",
+        _Response(200, [b"fu"], etag='"v1"', broken=broken),
+        requests.ConnectionError("Read timed out"),
+        _Response(206, [b"l"], broken=broken),
+        _Response(206, [b"l"]),
+    )
 
     assert reader.get_bytes(INDEX_KEY) == b"full"
-    assert urls == [f"{store.PUBLIC_URL}/{INDEX_KEY}"] * 3
+    assert sent[1:] == [
+        {"Range": "bytes=2-", "If-Range": '"v1"'},
+        {"Range": "bytes=2-", "If-Range": '"v1"'},
+        {"Range": "bytes=3-", "If-Range": '"v1"'},
+    ]
+
+
+def test_public_store_does_not_validate_with_a_download_it_never_received(monkeypatch):
+    """收到 200 的响应头、第一块还没到就断了：下一次不能拿这次的 ETag 去问「变了没」，
+    服务器回 304 时手里没有这份内容，会把空内容（或缓存里的旧行情）当成结果。"""
+    reader, sent = _serve(
+        monkeypatch,
+        "",
+        _Response(200, [], etag='"v1"', broken=requests.ConnectionError()),
+        _Response(200, [b"full"], etag='"v1"'),
+    )
+
+    assert reader.get_bytes(INDEX_KEY) == b"full"
+    assert sent == [{}, {}]
+
+
+def test_public_store_starts_over_when_the_object_changed_mid_download(monkeypatch):
+    """续传时文件已经被采集器重写：服务器整份重发新内容，不能接在旧的半截后面。"""
+    reader, _ = _serve(
+        monkeypatch,
+        "",
+        _Response(200, [b"old"], etag='"v1"', broken=requests.ConnectionError()),
+        _Response(200, [b"new"], etag='"v2"'),
+    )
+
+    assert reader.get_bytes(INDEX_KEY) == b"new"
+
+
+def test_public_store_gives_up_after_three_attempts_without_progress(monkeypatch):
+    reader, sent = _serve(monkeypatch, "", *[requests.ConnectionError()] * 4)
+
+    with pytest.raises(requests.ConnectionError):
+        reader.get_bytes(INDEX_KEY)
+    assert len(sent) == 3
+
+
+def test_public_store_reuses_the_cache_only_while_the_object_is_unchanged(
+    monkeypatch, tmp_path
+):
+    """存着的带 ETag 问一遍：没变（304）用存着的，变了用新下的并换掉存着的。"""
+    reader, sent = _serve(
+        monkeypatch,
+        str(tmp_path),
+        _Response(200, [b"a"], etag='"v1"'),
+        _Response(304),
+        _Response(200, [b"b"], etag='"v2"'),
+        _Response(304),
+    )
+
+    assert [reader.get_bytes("kline/1d/us/2025.parquet") for _ in range(4)] == [
+        b"a",
+        b"a",
+        b"b",
+        b"b",
+    ]
+    assert sent == [
+        {},
+        {"If-None-Match": '"v1"'},
+        {"If-None-Match": '"v1"'},
+        {"If-None-Match": '"v2"'},
+    ]
+
+
+def test_public_store_keeps_nothing_when_the_cache_is_turned_off(monkeypatch, tmp_path):
+    """平台的沙箱设成空：用完即弃的磁盘上不能攒下几个 GB 的行情。"""
+    monkeypatch.chdir(tmp_path)
+    reader, sent = _serve(
+        monkeypatch,
+        "",
+        _Response(200, [b"a"], etag='"v1"'),
+        _Response(200, [b"a"], etag='"v1"'),
+    )
+
+    reader.get_bytes(INDEX_KEY)
+    reader.get_bytes(INDEX_KEY)
+    assert sent == [{}, {}]
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_public_store_reports_a_missing_object_as_file_not_found(monkeypatch):
     """读端按 FileNotFoundError 认「没有这个文件」：没有这张表、还没写过 index。"""
-    reader = store.PublicStore()
-    monkeypatch.setattr(
-        reader._session, "get", lambda url, **_: SimpleNamespace(status_code=404)
-    )
+    reader, _ = _serve(monkeypatch, "", _Response(404))
 
     with pytest.raises(FileNotFoundError, match=r"profile/hk\.parquet"):
         reader.get_bytes("profile/hk.parquet")

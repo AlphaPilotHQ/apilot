@@ -40,7 +40,7 @@ bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2016-01-01").df
 financials = ap.load_table("us", "financials", symbols=["NVDA"])
 ```
 
-No account, no key: the loaders read Parquet files from `https://data.alphapilot.tech`, the data AlphaPilot's own backtests and live runs use.
+No account, no key: the loaders read Parquet files from `https://data.alphapilot.tech`, the data AlphaPilot's own backtests and live runs use. Files are kept in `~/.cache/apilot` and checked with the server on every read, so a rerun only downloads what changed; `APILOT_CACHE_DIR` moves the cache, and an empty value turns it off.
 
 | | From | |
 | :--- | :--- | :--- |

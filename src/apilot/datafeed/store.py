@@ -59,6 +59,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
 import boto3
@@ -210,9 +211,16 @@ class ByteSource(Protocol):
 
 
 class PublicStore:
-    """从 ``PUBLIC_URL`` 读桶里的对象，不要凭据。"""
+    """从 ``PUBLIC_URL`` 读桶里的对象，不要凭据。
+
+    读过的对象存在 ``~/.cache/apilot``，再读时带着 ETag 问一遍，没变就用存着的，变了重下：
+    读到的总是最新的。环境变量 ``APILOT_CACHE_DIR`` 换位置，设成空串就不存；平台的 api 和
+    沙箱都不存（沙箱用完即弃，整段美股小时线就有几个 GB）。
+    """
 
     def __init__(self) -> None:
+        cache = os.environ.get("APILOT_CACHE_DIR", str(Path.home() / ".cache/apilot"))
+        self._cache = Path(cache) if cache else None
         self._session = requests.Session()
         # 建连失败和 5xx 由连接池重试；``read_series`` 几个线程同时下载，池子要够大
         retry = Retry(
@@ -226,31 +234,64 @@ class PublicStore:
         )
 
     def get_bytes(self, key: str) -> bytes:
-        """下载一个对象；读到一半连接断开时重新下载，最多 3 次。
+        """下载一个对象；读到一半连接断开时从断开处接着下，连着 3 次一个字节都没下到才放弃。
 
         Raises:
             FileNotFoundError: 对象不存在。
-            requests.RequestException: 3 次都断开，或其他 HTTP 错误。
+            requests.RequestException: 连着 3 次没有进展，或其他 HTTP 错误。
         """
-        for delay in (1, 2, None):
+        path = self._cache / key if self._cache else None
+        # 存的是「ETag 一行 + 内容」，整份替换：ETag 和内容不会对不上
+        cached_etag, cached = (
+            path.read_bytes().split(b"\n", 1) if path and path.exists() else (b"", b"")
+        )
+        # 正在下的这份的 ETag，只用来续传：还没下完的不能拿去问「变了没」
+        body, etag, stalls = bytearray(), b"", 0
+        while True:
+            if body:
+                headers = {"Range": f"bytes={len(body)}-", "If-Range": etag.decode()}
+            else:
+                headers = {"If-None-Match": cached_etag.decode()} if cached_etag else {}
+            received = 0
             try:
-                response = self._session.get(
-                    f"{PUBLIC_URL}/{key}", timeout=_HTTP_TIMEOUT
-                )
-            # 连接池只重试到收到响应头，读响应体时断开它不管；走公开地址时 60 天断过 19 次
+                with self._session.get(
+                    f"{PUBLIC_URL}/{key}",
+                    headers=headers,
+                    stream=True,
+                    timeout=_HTTP_TIMEOUT,
+                ) as response:
+                    if response.status_code == 304:
+                        return cached
+                    if response.status_code == 404:
+                        raise FileNotFoundError(f"not found: {key}")
+                    response.raise_for_status()
+                    # 续传时对象已经换了，服务器整份重发
+                    if response.status_code == 200:
+                        body.clear()
+                        etag = response.headers["ETag"].encode()
+                    for chunk in response.iter_content(1 << 20):
+                        body += chunk
+                        received += len(chunk)
+                break
+            # 连接池只重试到收到响应头，读响应体时断开它不管；走公开地址时 60 天断过 19 次，
+            # 本机走代理时下几百 KB 就断
             except (
                 requests.ConnectionError,
                 requests.Timeout,
                 requests.exceptions.ChunkedEncodingError,
             ):
-                if delay is None:
+                stalls = 0 if received else stalls + 1
+                if stalls == 3:
                     raise
-                time.sleep(delay)
-                continue
-            if response.status_code == 404:
-                raise FileNotFoundError(f"not found: {key}")
-            response.raise_for_status()
-            return response.content
+                time.sleep(stalls)
+        if path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            partial = path.with_name(
+                f"{path.name}.{os.getpid()}.{threading.get_ident()}"
+            )
+            partial.write_bytes(etag + b"\n" + body)
+            partial.replace(path)
+        return bytes(body)
 
 
 def read_parquet(

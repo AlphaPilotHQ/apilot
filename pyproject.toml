@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "apilot"
-version = "0.5.0"
+version = "0.5.1"
 description = "Open-source quant trading engine with free financial data for crypto, US and China stocks"
 readme = "README.md"
 license = "Apache-2.0"

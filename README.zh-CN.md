@@ -40,7 +40,7 @@ bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2016-01-01").df
 financials = ap.load_table("us", "financials", symbols=["NVDA"])
 ```
 
-不用注册，不用 key：加载函数直接从 `https://data.alphapilot.tech` 读 Parquet 文件，和 AlphaPilot 自己的回测、实盘用的是同一份数据。
+不用注册，不用 key：加载函数直接从 `https://data.alphapilot.tech` 读 Parquet 文件，和 AlphaPilot 自己的回测、实盘用的是同一份数据。读过的文件存在 `~/.cache/apilot`，每次读都和服务器核对一遍，再跑只下载变了的；`APILOT_CACHE_DIR` 换位置，设成空就不存。
 
 | | 起始 | |
 | :--- | :--- | :--- |
