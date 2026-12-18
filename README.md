@@ -79,6 +79,10 @@ class Trend(Strategy):
 - `on_data` receives every instrument's bar at one time; on a pool such as `sp500`, the members of that day. `rebalance` sets the whole portfolio as weights of equity (notional, negative is short); instruments left out are closed. Call it once per bar.
 - The strategy source runs from the top on every bar, so nothing stored on `self`, the class or the module survives to the next bar. Derive state from `get_values` and `get_pos`. Backtest and live trading behave the same way.
 
+[`examples/turtle.ipynb`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) runs the original 1983 Turtle rules from 2020 to 2026, on Bitcoin alone and on the 50 most traded coins of each day: same rules, only the markets differ.
+
+[`examples/consumer_tech.ipynb`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) rotates weekly among 20 Chinese consumer and tech leaders picked today, then runs the same rules on the CSI 300 members of each day: how much of a backtest is hindsight.
+
 ### What a backtest assumes
 
 - Orders fill at the bar's close, with no slippage. Every fill pays `friction_rate` of its notional (default `0.0003`, one side) for fees and slippage together; set it to your real cost.

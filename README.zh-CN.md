@@ -79,6 +79,10 @@ class Trend(Strategy):
 - `on_data` 一次收到同一时刻全部标的的 bar；用 `sp500` 这类池子时，是当天的成分股。`rebalance` 用占权益的权重声明整个组合（按名义额，负数做空），没写进去的标的会被平掉。每根 bar 只调用一次。
 - 每根 bar 都把策略源码从头执行一遍，存在 `self`、类或模块上的值带不到下一根 bar。跨 bar 的状态从 `get_values` 和 `get_pos` 推出来。回测和实盘的行为一致。
 
+[`examples/turtle.ipynb`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) 用 1983 年海龟交易法的原版规则，从 2020 年跑到 2026 年，一次只做 BTC，一次做每天成交额最大的 50 个币：规则一样，只换市场。
+
+[`examples/consumer_tech.ipynb`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) 在今天挑出的 20 只消费、科技龙头里每周轮动，再把同一套规则用在每天的沪深 300 成分股上：看一个回测里有多少是事后挑出来的。
+
 ### 回测的假设
 
 - 按 bar 的收盘价成交，不单独模拟滑点。每笔成交按名义额扣 `friction_rate`（默认 `0.0003`，单边），手续费和滑点都算在里面，请按你的真实成本设置。
