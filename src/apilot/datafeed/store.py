@@ -34,8 +34,9 @@ index：写入只会扩大 coin 区间，改挂（``SeriesWriter.move``）缩小
 
 扩展因子表（K 线、资金费、未平仓量之外的表，如财报指标）也是 series，约定三条：不记
 ``coins``（几千只股票的区间会把 index 撑大）；``datetime`` 是这一状态可以看到的时刻，
-每行是该 coin 此刻的完整数值状态，只存有变化的行；每天整份重算
-（``write_factor_table``），``synced_until`` 记重算那天的零点。一行就是一次观测的表另有一个
+每行是该 coin 此刻的完整数值状态，只存有变化的行；由原始事实算出来的表每天整份重算
+（``write_factor_table``），``synced_until`` 记重算那天的零点，直接存观测值的表采到新值就
+追加一行，记在写完之后的下一个整点（``available_from``）。一行就是一次观测的表另有一个
 日期列，记这个值说的是哪一天（指数、国债、融资融券的 ``trade_date``，手续费的
 ``end_date``）：日期列是说明，不是因子，不登记进 index 的 ``columns``。没有 ``market`` 的
 （宏观数据）不属于任何标的：coin 是 ``global``，每个时刻一行，接到所有标的上；venue 照样
@@ -85,6 +86,8 @@ KEY_COLUMNS = ("datetime", "coin")
 _DATETIME = pl.Datetime("us")
 #: ``read_series`` 同时下载几个文件
 _DOWNLOADS = 4
+#: 追加一批扩展因子表的行要留的时间（``available_from``）：取数在这之前，这里只算写文件和 index
+_WRITE_MARGIN = timedelta(minutes=5)
 _INDEX_LOCK = threading.Lock()
 
 
@@ -629,6 +632,15 @@ class SeriesWriter:
             self.path, self.market, self.interval, self.partition
         )
 
+    def last_row(self) -> dict[str, Any] | None:
+        """最后一个 period 文件的最后一行：只有一个 coin 的表（``global``）现在的状态。还没写过
+        时为 None。"""
+        periods = self.current(load_index(self.store)).periods
+        if not periods:
+            return None
+        key = object_key(self.path, periods[-1])
+        return read_parquet(self.store, key).row(-1, named=True)
+
     def upsert(self, df: pl.DataFrame, *, overwrite: bool = False) -> None:
         """把行合并进对应 period 文件（同 (coin, datetime) 以新行为准），更新 index。
 
@@ -813,6 +825,14 @@ def _widen(
         old_lo, old_hi = coins.get(coin, (lo, hi))
         coins[coin] = (min(old_lo, lo), max(old_hi, hi))
     return coins
+
+
+def available_from(now: datetime) -> datetime:
+    """``now``（naive UTC）开始写的扩展因子表行从什么时候起可用：留出写入的时间之后的下一个
+    整点。决策都在 UTC 整点（最细的 bar 是 1 小时，各市场的日线也在整点收盘），整点之间的时刻
+    没有区别；到点还没写完的话，回测在那个整点读得到、实盘读不到。"""
+    ready = now + _WRITE_MARGIN
+    return ready + (datetime.min - ready) % timedelta(hours=1)
 
 
 def write_factor_table(

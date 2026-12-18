@@ -20,6 +20,7 @@ from apilot.datafeed.store import (
     MarketSpec,
     MemoryStore,
     SeriesWriter,
+    available_from,
     load_index,
     load_tables,
     normalize_rows,
@@ -553,3 +554,12 @@ def test_r2_store_rejects_blank_credentials(r2_env, monkeypatch):
 
     with pytest.raises(RuntimeError, match="R2_SECRET_ACCESS_KEY"):
         store.R2Store()
+
+
+def test_a_row_written_too_close_to_the_hour_shows_an_hour_later() -> None:
+    """留不出 5 分钟写文件的，记到再下一个整点：记在眼前这个整点而到点还没写完，回测在这个
+    整点读得到、实盘读不到。"""
+    assert available_from(datetime(2026, 12, 18, 7, 50)) == datetime(2026, 12, 18, 8)
+    assert available_from(datetime(2026, 12, 18, 7, 55)) == datetime(2026, 12, 18, 8)
+    assert available_from(datetime(2026, 12, 18, 7, 56)) == datetime(2026, 12, 18, 9)
+    assert available_from(datetime(2026, 12, 31, 23, 58)) == datetime(2027, 1, 1, 1)
