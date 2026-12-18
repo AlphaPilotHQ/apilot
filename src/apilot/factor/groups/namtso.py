@@ -6,11 +6,17 @@
 
 _LAGS = range(59, -1, -1)
 
+
+def _lag(field: str, i: int) -> str:
+    """第 0 根不写 ``delay``：和 Nara 的 ``open_0`` 等写法一样，两组一起选时同名特征不冲突。"""
+    return f"delay({field}, {i})" if i else field
+
+
 NAMTSO: dict[str, str] = {
     **{
-        f"{field}_{i}": f"delay({field}, {i}) / close"
+        f"{field}_{i}": f"{_lag(field, i)} / close"
         for field in ("close", "open", "high", "low", "vwap")
         for i in _LAGS
     },
-    **{f"volume_{i}": f"delay(volume, {i}) / volume" for i in _LAGS},
+    **{f"volume_{i}": f"{_lag('volume', i)} / volume" for i in _LAGS},
 }

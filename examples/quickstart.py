@@ -1,26 +1,20 @@
-"""Backtest a BTC trend strategy on Hyperliquid's public daily candles and funding.
+"""Backtest a 50-day trend strategy on BTC over 2025 with AlphaPilot's free data.
 
-No account or API key: candles and funding come from Hyperliquid's public info API.
+No account or key: candles and funding are read from https://data.alphapilot.tech.
 Run: python examples/quickstart.py
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import ClassVar
 
-import polars as pl
 from apilot import BarData, Strategy
 from apilot.constant import Interval
-from apilot.datafeed.bars import Bars
-from apilot.gateway.hyperliquid import Hyperliquid
-from apilot.strategies.backtest import BacktestEngine
+from apilot.strategies.backtest import BacktestEngine, load_backtest_bars
 from apilot.strategies.engine import MarketGrid
 
-COIN = "BTC"
-INSTRUMENT = f"{COIN}-USDC-PERP"
+INSTRUMENT = "BTC-USD-PERP"
 START = datetime(2025, 1, 1)
-END = datetime(2025, 12, 1)
-# History before START that the 50-day average is computed on
-WARMUP = timedelta(days=60)
+END = datetime(2025, 11, 30)
 
 
 class Trend(Strategy):
@@ -35,50 +29,8 @@ class Trend(Strategy):
             self.rebalance({INSTRUMENT: target})
 
 
-def ms(t: datetime) -> int:
-    return int(t.replace(tzinfo=UTC).timestamp() * 1000)
-
-
-def load(hl: Hyperliquid, coin: str) -> pl.DataFrame:
-    """Daily candles joined with the day's mean hourly funding rate."""
-    candles = hl.fetch_candle_snapshot(INSTRUMENT, "1d", ms(START - WARMUP), ms(END))
-    funding, cursor = [], ms(START - WARMUP)
-    while cursor < ms(
-        END
-    ):  # 500 hours a page; a year stays within the public rate limit
-        page = hl.info({"type": "fundingHistory", "coin": coin, "startTime": cursor})
-        if not page:
-            break
-        funding += page
-        cursor = page[-1]["time"] + 1
-    daily_funding = (
-        pl.DataFrame(funding)
-        .select(
-            pl.from_epoch("time", "ms").dt.truncate("1d").alias("datetime"),
-            pl.col("fundingRate").cast(pl.Float64).alias("funding_rate"),
-        )
-        .group_by("datetime")
-        .agg(pl.col("funding_rate").mean())
-    )
-    return (
-        pl.DataFrame(candles)
-        .select(
-            pl.from_epoch("t", "ms").alias("datetime"),
-            pl.lit(INSTRUMENT).alias("instrument_id"),
-            *(
-                pl.col(c).cast(pl.Float64).alias(n)
-                for c, n in zip(
-                    "ohlcv", ["open", "high", "low", "close", "volume"], strict=True
-                )
-            ),
-        )
-        .filter(pl.col("datetime") < END)
-        .join(daily_funding, on="datetime", how="left")
-        .with_columns(pl.lit(None, pl.Float64).alias("binance_funding_rate"))
-    )
-
-
-bars = Bars(load(Hyperliquid(), COIN), delisted_at={}, leverage={INSTRUMENT: 3})
+# Loads the history before START that the 50-day average needs, too
+bars = load_backtest_bars([INSTRUMENT], Interval.DAILY, start=START, end=END)
 grid = MarketGrid(bars, [INSTRUMENT], Interval.DAILY, Trend.factors)
 engine = BacktestEngine(grid, Trend, start=START)
 engine.run()

@@ -9,6 +9,7 @@ from apilot.constant import DEFAULT_WARMUP_BARS, Interval
 from apilot.datafeed.bars import COLUMNS
 from apilot.factor.dsl import calculate_expressions, referenced_names
 from apilot.factor.groups import GROUPS, LOG_PRICE
+from apilot.factor.model import expand_features
 
 START = datetime(2025, 1, 1)
 LIVE_ROWS = DEFAULT_WARMUP_BARS + 1  # 决策 bar 与它之前的预热窗口
@@ -119,3 +120,12 @@ def test_group_values_fit_in_the_live_window(group: str, interval: Interval) -> 
         np.testing.assert_allclose(
             live[name], full[name], rtol=1e-6, equal_nan=True, err_msg=name
         )
+
+
+@pytest.mark.parametrize("interval", [Interval.HOUR, Interval.DAILY])
+def test_all_groups_can_train_one_model(interval: Interval) -> None:
+    """几个组的同名特征必须写法一样：Nara 写 ``open / close``、Namtso 写
+    ``delay(open, 0) / close`` 时，两组一起选会报 ``conflicting feature``。"""
+    features = expand_features(list(GROUPS), {}, interval)
+
+    assert features.keys() == set().union(*(GROUPS[g](interval) for g in GROUPS))

@@ -7,9 +7,11 @@ import numpy as np
 import polars as pl
 import pytest
 from apilot.constant import DEFAULT_WARMUP_BARS, Interval
+from apilot.datafeed.bars import FUNDING_COLUMNS, Bars
 from apilot.datafeed.universe import Universe
 from apilot.models import BarData
 from apilot.strategies.backtest import BacktestEngine
+from apilot.strategies.engine import MarketGrid
 from apilot.strategies.strategy import Strategy
 
 SYM = "BTC-USDC-PERP"
@@ -317,3 +319,23 @@ class TestFundingSettlement:
             10_000.0
         )
         assert engine.stats["fee_return"] == pytest.approx(-fee / 10_000.0)
+
+
+@pytest.mark.parametrize(
+    ("columns", "leverage", "error"),
+    [
+        ((), {SYM: 3}, "no funding_rate, binance_funding_rate"),
+        (FUNDING_COLUMNS, {}, f"no leverage for {SYM}"),
+    ],
+)
+def test_own_bars_missing_funding_or_leverage_fail_before_the_replay(
+    columns, leverage, error
+):
+    """自带数据漏了资金费列或杠杆：建引擎时就说缺什么，不在回放中途报 polars 缺列或 KeyError。"""
+    frame = pl.DataFrame(
+        {"datetime": [DAY0], "instrument_id": [SYM], "close": [100.0]}
+    ).with_columns(pl.lit(None, pl.Float64).alias(c) for c in columns)
+    grid = MarketGrid(Bars(frame, {}, leverage=leverage), [SYM], Interval.DAILY, {})
+
+    with pytest.raises(ValueError, match=error):
+        BacktestEngine(grid, Strategy, start=DAY0)

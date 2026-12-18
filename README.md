@@ -8,7 +8,7 @@ The strategy, backtest and factor engine behind [AlphaPilot](https://www.alphapi
 
 ## Quickstart
 
-Python 3.13 or later.
+Python 3.12 or later.
 
 ```bash
 pip install apilot
@@ -16,13 +16,13 @@ git clone https://github.com/AlphaPilotHQ/apilot && cd apilot
 python examples/quickstart.py
 ```
 
-[`examples/quickstart.py`](examples/quickstart.py) downloads BTC daily candles and hourly funding from Hyperliquid's public API (no account, no key) and backtests a 50-day trend strategy over 2025:
+[`examples/quickstart.py`](examples/quickstart.py) reads BTC daily candles and funding from AlphaPilot's free data (no account, no key) and backtests a 50-day trend strategy over 2025:
 
 ```text
-  total_return: 0.072
- annual_return: 0.0792
-  max_drawdown: 0.2517
-  sharpe_ratio: 0.39
+  total_return: 0.0925
+ annual_return: 0.1019
+  max_drawdown: 0.2362
+  sharpe_ratio: 0.44
         trades: 53
 ```
 
@@ -43,7 +43,7 @@ class Trend(Strategy):
         )
 ```
 
-- `factors` are expressions computed over the whole history before the backtest starts; read them with `bar.get(name)` or `self.get_values(name, n, instrument_id)`. Operators: `delay`, `delta`, `mean`, `std`, `sum`, `min`, `max`, `product`, `quantile`, `rank_ts`, `idxmax`, `idxmin`, `decay_linear`, `slope`, `rsquare`, `resi`, `corr`, `cov`, `rsi`, `atr`, `rank_cs`, `pct_cs`, `mean_cs`, `std_cs`, `scale`, `minimum`, `maximum`, `pow`, `log`, `abs`, `sign`, `where`.
+- `factors` are expressions computed over the whole history before the backtest starts; read them with `bar.get(name)` or `self.get_values(name, n, instrument_id)`. `mean`, `std`, `min` and `max` use the bars there are until the window fills: on an instrument's third bar, `mean(close, 50)` averages three. The other window functions are null until then. Rows before `start` only feed factors and `get_values`, so give a backtest the history its windows need. Operators: `delay`, `delta`, `mean`, `std`, `sum`, `min`, `max`, `product`, `quantile`, `rank_ts`, `idxmax`, `idxmin`, `decay_linear`, `slope`, `rsquare`, `resi`, `corr`, `cov`, `rsi`, `atr`, `rank_cs`, `pct_cs`, `mean_cs`, `std_cs`, `scale`, `minimum`, `maximum`, `pow`, `log`, `abs`, `sign`, `where`.
 - `on_data` receives every instrument's bar at one time. `rebalance` sets the whole portfolio as weights of equity (notional, negative is short); instruments left out are closed. Call it once per bar.
 - The strategy source runs from the top on every bar, so nothing stored on `self`, the class or the module survives to the next bar. Derive state from `get_values` and `get_pos`. Backtest and live trading behave the same way.
 
@@ -67,7 +67,7 @@ A backtest reads a `Bars` table: one row per instrument per bar.
 | `funding_rate` | Hyperliquid hourly funding rate, mean within the bar; null where there is none |
 | `binance_funding_rate` | Binance funding, sum within the bar; null where there is none |
 
-Wrap it as `Bars(df, delisted_at={}, leverage={...})`, then build `MarketGrid(bars, instruments, interval, Strategy.factors)` and run `BacktestEngine(grid, Strategy, start=...)`, as the quickstart does.
+Both funding columns must be there, even if all null. Wrap the table as `Bars(df, delisted_at={}, leverage={...})` with a leverage for every instrument (1 for spot and stocks), then build `MarketGrid(bars, instruments, interval, Strategy.factors)` and run `BacktestEngine(grid, Strategy, start=...)`, as the quickstart does.
 
 ## AlphaPilot's market data
 

@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "apilot"
-version = "0.4.0"
+version = "0.4.1"
 description = "The strategy, backtest and factor engine behind AlphaPilot"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.12.5",
     # 2.x 的分批预测与整表预测对不上（test_prediction），没适配前不放开

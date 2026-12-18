@@ -9,7 +9,7 @@ from datetime import datetime
 import polars as pl
 import pytest
 from apilot.constant import Interval
-from apilot.datafeed.bars import Bars
+from apilot.datafeed.bars import FUNDING_COLUMNS, Bars
 from apilot.models import TradeData
 from apilot.strategies.backtest import BacktestEngine
 from apilot.strategies.engine import MarketGrid
@@ -19,8 +19,15 @@ DAY = datetime(2024, 1, 1)
 
 
 def _engine() -> BacktestEngine:
-    frame = pl.DataFrame({"datetime": [DAY], "instrument_id": ["ETH"], "close": [1.0]})
-    grid = MarketGrid(Bars(frame, {}), ["ETH"], Interval.DAILY, {})
+    frame = pl.DataFrame(
+        {
+            "datetime": [DAY],
+            "instrument_id": ["ETH"],
+            "close": [1.0],
+            **dict.fromkeys(FUNDING_COLUMNS, pl.Series([None], dtype=pl.Float64)),
+        }
+    )
+    grid = MarketGrid(Bars(frame, {}, leverage={"ETH": 1}), ["ETH"], Interval.DAILY, {})
     return BacktestEngine(grid, Strategy, start=DAY)
 
 

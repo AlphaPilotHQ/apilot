@@ -105,7 +105,21 @@ class BacktestEngine:
                 不应把正常小数手数吞成 0。
             friction_rate: 每笔成交按名义额扣的摩擦成本（手续费与滑点的合计估计，
                 单边），一进一出扣两次；回测按 close 零滑点成交。
+
+        Raises:
+            ValueError: bars 缺资金费列，或有标的没给杠杆。平台加载的都齐全，自带数据的人
+                漏了，原本要到回放时才报 polars 的缺列和 KeyError。
         """
+        if missing := [c for c in FUNDING_COLUMNS if c not in grid.frame.columns]:
+            raise ValueError(
+                f"bars have no {', '.join(missing)}: add the column, null where an "
+                "instrument has no funding"
+            )
+        if unlevered := sorted(set(grid.instrument_ids) - grid.leverage.keys()):
+            raise ValueError(
+                f"no leverage for {', '.join(unlevered)}: give Bars "
+                "leverage={instrument_id: ...}, 1 for spot and stocks"
+            )
         self.grid = grid
         self.strategy = strategy
         self.start = start

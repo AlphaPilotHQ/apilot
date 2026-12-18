@@ -8,7 +8,7 @@
 
 ## 快速开始
 
-需要 Python 3.13 或更高版本。
+需要 Python 3.12 或更高版本。
 
 ```bash
 pip install apilot
@@ -16,13 +16,13 @@ git clone https://github.com/AlphaPilotHQ/apilot && cd apilot
 python examples/quickstart.py
 ```
 
-[`examples/quickstart.py`](examples/quickstart.py) 从 Hyperliquid 公开接口下载 BTC 日线和每小时资金费（不用账号，不用 key），回测一个 50 日均线趋势策略在 2025 年的表现：
+[`examples/quickstart.py`](examples/quickstart.py) 从 AlphaPilot 的免费数据读 BTC 日线和资金费（不用账号，不用 key），回测一个 50 日均线趋势策略在 2025 年的表现：
 
 ```text
-  total_return: 0.072
- annual_return: 0.0792
-  max_drawdown: 0.2517
-  sharpe_ratio: 0.39
+  total_return: 0.0925
+ annual_return: 0.1019
+  max_drawdown: 0.2362
+  sharpe_ratio: 0.44
         trades: 53
 ```
 
@@ -43,7 +43,7 @@ class Trend(Strategy):
         )
 ```
 
-- `factors` 是因子表达式，回测开始前在整段历史上算好，用 `bar.get(name)` 或 `self.get_values(name, n, instrument_id)` 读取。可用算子：`delay`、`delta`、`mean`、`std`、`sum`、`min`、`max`、`product`、`quantile`、`rank_ts`、`idxmax`、`idxmin`、`decay_linear`、`slope`、`rsquare`、`resi`、`corr`、`cov`、`rsi`、`atr`、`rank_cs`、`pct_cs`、`mean_cs`、`std_cs`、`scale`、`minimum`、`maximum`、`pow`、`log`、`abs`、`sign`、`where`。
+- `factors` 是因子表达式，回测开始前在整段历史上算好，用 `bar.get(name)` 或 `self.get_values(name, n, instrument_id)` 读取。窗口还没填满时，`mean`、`std`、`min`、`max` 用已有的几根算：标的的第三根 bar 上，`mean(close, 50)` 是三根的均值；其余窗口函数在填满之前为空。`start` 之前的行只用来算因子和 `get_values`，回测要在前面留够窗口需要的历史。可用算子：`delay`、`delta`、`mean`、`std`、`sum`、`min`、`max`、`product`、`quantile`、`rank_ts`、`idxmax`、`idxmin`、`decay_linear`、`slope`、`rsquare`、`resi`、`corr`、`cov`、`rsi`、`atr`、`rank_cs`、`pct_cs`、`mean_cs`、`std_cs`、`scale`、`minimum`、`maximum`、`pow`、`log`、`abs`、`sign`、`where`。
 - `on_data` 一次收到同一时刻全部标的的 bar。`rebalance` 用占权益的权重声明整个组合（按名义额，负数做空），没写进去的标的会被平掉。每根 bar 只调用一次。
 - 每根 bar 都把策略源码从头执行一遍，存在 `self`、类或模块上的值带不到下一根 bar。跨 bar 的状态从 `get_values` 和 `get_pos` 推出来。回测和实盘的行为一致。
 
@@ -67,7 +67,7 @@ class Trend(Strategy):
 | `funding_rate` | Hyperliquid 每小时资金费率在 bar 内的均值，没有就留空 |
 | `binance_funding_rate` | Binance 资金费在 bar 内的合计，没有就留空 |
 
-用 `Bars(df, delisted_at={}, leverage={...})` 包起来，再建 `MarketGrid(bars, instruments, interval, Strategy.factors)`，运行 `BacktestEngine(grid, Strategy, start=...)`，写法见快速开始的示例。
+两个资金费列都要有，可以全空。用 `Bars(df, delisted_at={}, leverage={...})` 包起来，每个标的都要给杠杆（现货和股票填 1），再建 `MarketGrid(bars, instruments, interval, Strategy.factors)`，运行 `BacktestEngine(grid, Strategy, start=...)`，写法见快速开始的示例。
 
 ## AlphaPilot 的行情数据
 
