@@ -7,7 +7,7 @@ import io
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import jwt
@@ -273,6 +273,34 @@ def test_factor_table_rewrite_drops_removed_columns_from_the_index():
     write_factor_table(st, path, spec, pl.DataFrame(before))
 
     assert load_index(st)[path].columns == ("eps_surprise",)
+
+
+def test_a_date_column_is_stored_but_is_not_a_factor():
+    """指数的交易日（``trade_date``）是说明：下载的人按它对齐日线，所以文件里要有；登记进
+    index 的值列的话，读端会把它当因子列给出去、接到 bar 上。"""
+    st = MemoryStore()
+    path = "index/1d/cn"
+    day = date(2026, 12, 11)
+    at = datetime(2026, 12, 12)
+    write_factor_table(
+        st,
+        path,
+        None,
+        pl.DataFrame(
+            {"datetime": [at], "coin": ["global"], "trade_date": [day], "csi300": [1.0]}
+        ),
+    )
+
+    series = load_index(st)[path]
+    assert series.columns == ("csi300",)
+    rows = read_series(
+        series,
+        coins=["global"],
+        start=at,
+        end_exclusive=at + timedelta(days=1),
+        reader=st,
+    )
+    assert rows["trade_date"].to_list() == [day]
 
 
 def test_read_series_fills_null_for_columns_added_in_later_periods():

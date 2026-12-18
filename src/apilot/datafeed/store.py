@@ -35,7 +35,9 @@ index：写入只会扩大 coin 区间，改挂（``SeriesWriter.move``）缩小
 扩展因子表（K 线、资金费、未平仓量之外的表，如财报指标）也是 series，约定三条：不记
 ``coins``（几千只股票的区间会把 index 撑大）；``datetime`` 是这一状态可以看到的时刻，
 每行是该 coin 此刻的完整数值状态，只存有变化的行；每天整份重算
-（``write_factor_table``），``synced_until`` 记重算那天的零点。没有 ``market`` 的
+（``write_factor_table``），``synced_until`` 记重算那天的零点。一行就是一次观测的表另有一个
+日期列，记这个值说的是哪一天（指数、国债、融资融券的 ``trade_date``，手续费的
+``end_date``）：日期列是说明，不是因子，不登记进 index 的 ``columns``。没有 ``market`` 的
 （宏观数据）不属于任何标的：coin 是 ``global``，每个时刻一行，接到所有标的上；venue 照样
 是它所属的国家（``treasury/1d/us``）。
 
@@ -548,11 +550,11 @@ def sandbox_env(ttl_s: int) -> dict[str, str]:
 
 
 def normalize_rows(df: pl.DataFrame) -> pl.DataFrame:
-    """写入前的合同检查：``datetime`` 归一到 naive UTC 微秒、``coin`` 字符串、值列数值，
-    按 (coin, datetime) 排序。
+    """写入前的合同检查：``datetime`` 归一到 naive UTC 微秒、``coin`` 字符串、其余的列是数值
+    （值列）或日期（说明列），按 (coin, datetime) 排序。
 
     Raises:
-        ValueError: 缺列或值列非数值。
+        ValueError: 缺列，或有既不是数值也不是日期的列。
     """
     missing = [c for c in KEY_COLUMNS if c not in df.columns]
     if missing:
@@ -565,10 +567,12 @@ def normalize_rows(df: pl.DataFrame) -> pl.DataFrame:
         ts = ts.dt.convert_time_zone("UTC").dt.replace_time_zone(None)
     df = df.with_columns(ts.cast(_DATETIME), pl.col("coin").cast(pl.String))
     bad = [
-        c for c in df.columns if c not in KEY_COLUMNS and not df.schema[c].is_numeric()
+        c
+        for c, dtype in df.schema.items()
+        if c not in KEY_COLUMNS and not dtype.is_numeric() and dtype != pl.Date
     ]
     if bad:
-        raise ValueError(f"value columns must be numeric: {bad}")
+        raise ValueError(f"columns must be numeric or dates: {bad}")
     return df.sort(list(KEY_COLUMNS))
 
 
@@ -629,7 +633,7 @@ class SeriesWriter:
         """把行合并进对应 period 文件（同 (coin, datetime) 以新行为准），更新 index。
 
         Args:
-            df: ``datetime`` + ``coin`` + 值列；可跨多个 period。
+            df: ``datetime`` + ``coin`` + 值列，可以带日期列；可跨多个 period。
             overwrite: 每次整份重算的表：period 文件只留 ``df`` 的行，index 的 period
                 与列也换成 ``df`` 的，重算后不再有的旧行、旧分区、删掉的列都不再读到。
                 ``df`` 为空时不写，保留上一次的结果。
@@ -650,7 +654,9 @@ class SeriesWriter:
                 content_type="application/vnd.apache.parquet",
             )
         periods = parts["__period"].unique()
-        columns = [c for c in df.columns if c not in KEY_COLUMNS]
+        columns = [
+            c for c in df.columns if c not in KEY_COLUMNS and df.schema[c].is_numeric()
+        ]
         spans = df.group_by("coin").agg(
             pl.col("datetime").min().alias("lo"), pl.col("datetime").max().alias("hi")
         )

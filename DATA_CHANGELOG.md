@@ -4,6 +4,12 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
+## 2026-12-18
+
+- **指数点位 `index/1d/cn`、国债收益率 `treasury/1d/us`、融资融券 `margin/1d/cn`**：加一列 `trade_date`，记这一行是哪个交易日的数。`datetime` 没变，仍是这一行从什么时候起可以用（指数、国债是交易日之后的下一个 UTC 零点，融资融券是下一个交易日零点）。和日线对同一天，用 `trade_date`（[#3](https://github.com/AlphaPilotHQ/apilot/issues/3)）。
+- **协议手续费 `fundamentals/1d/crypto`**：加一列 `end_date`，记 30 天合计算到哪一天。
+  - 重新下载：要用新列才需要，原有的列没变。
+
 ## 2026-12-17
 
 - **A 股旧报表 `income/cn`、`balance/cn`、`cashflow/cn`**：删除。这三张 12 月中已停更，报表科目改读 `financials/cn`。
