@@ -4,7 +4,34 @@
 
 [![SPONSORED BY E2B FOR STARTUPS](https://img.shields.io/badge/SPONSORED%20BY-E2B%20FOR%20STARTUPS-ff3001?style=for-the-badge&labelColor=black)](https://e2b.dev/startups)
 
-[AlphaPilot](https://www.alphapilot.tech) 背后的策略、回测与因子引擎。AlphaPilot 上的回测、因子检验和实盘跑的就是这份代码。开发在我们的私有 monorepo 里进行，每次合并自动同步到这里；外部 PR 也先合进 monorepo。
+免费的加密货币、美股和 A 股行情（含退市标的），以及跑在这份数据上的策略、回测与因子引擎。[AlphaPilot](https://www.alphapilot.tech) 上的回测、因子检验和实盘用的就是这份代码和这份数据。
+
+```python
+from datetime import datetime
+
+from apilot.constant import Interval
+from apilot.datafeed.bars import load_bars
+from apilot.datafeed.tables import load_table
+
+bars = load_bars(
+    ["NVDA-USD-STOCK"],
+    Interval.DAILY,
+    start=datetime(2016, 1, 1),
+    end_exclusive=datetime(2026, 1, 1),
+)
+profile = load_table("us", "profile", symbols=["NVDA"])
+```
+
+不用注册，不用 key：`pip install apilot` 之后，加载函数直接从 `https://data.alphapilot.tech` 读 [AlphaPilot 的数据](https://www.alphapilot.tech/data)。
+
+| | 起始 | |
+| :--- | :--- | :--- |
+| 加密货币 | 2020 | Binance、Hyperliquid 约 700 个永续合约，其中约 180 个已退市。小时线和日线、资金费、未平仓量、现货成交量 |
+| 美股和 ETF | 2016 | 约 22,900 个代码，其中约 9,600 个已退市。日线和小时线、拆股、分红、业绩公告、内部人交易、按天的标普 500 和纳斯达克 100 成分。财报从 2009 年起取自 SEC 申报文件 |
+| A 股 | 2015 | 沪深两所约 5,500 只股票，其中约 260 只已退市。日线、送转和分红、融资融券、按天的沪深 300、中证 500、中证 1000 成分。财报取自定期报告 |
+| 美国宏观 | 2015 | 国债收益率和经济数据 |
+
+K 线、资金费之外的表都记着每一行是什么时候可以拿到的，回测只看得到当时已经知道的东西。
 
 ## 快速开始
 
@@ -69,29 +96,15 @@ class Trend(Strategy):
 
 两个资金费列都要有，可以全空。用 `Bars(df, delisted_at={}, leverage={...})` 包起来，每个标的都要给杠杆（现货和股票填 1），再建 `MarketGrid(bars, instruments, interval, Strategy.factors)`，运行 `BacktestEngine(grid, Strategy, start=...)`，写法见快速开始的示例。
 
-## AlphaPilot 的行情数据
-
-[AlphaPilot 的数据](https://www.alphapilot.tech/data)有加密货币、美股、A 股（含退市股）和基本面，免费公开，不用注册、不用 key。加载函数直接从 `https://data.alphapilot.tech` 读：
-
-```python
-from datetime import datetime
-
-from apilot.constant import Interval
-from apilot.datafeed.bars import load_bars
-from apilot.datafeed.tables import load_table
-
-bars = load_bars(
-    ["BTC-USD-PERP", "ETH-USD-PERP"],
-    Interval.DAILY,
-    start=datetime(2024, 1, 1),
-    end_exclusive=datetime(2025, 1, 1),
-)
-profile = load_table("us", "profile", symbols=["AAPL"])
-```
+## 直接读文件
 
 `load_bars` 读出的股票价格按拆股、送转调整过，没按分红调整。要自己读文件，从 [`index.json`](https://data.alphapilot.tech/index.json) 开始：它列出了每个文件，地址是 `https://data.alphapilot.tech/{path}/{period}.parquet`，不分期的表是 `{path}.parquet`。文件里每行按 `coin` 标，不是 `instrument_id`；股票价格未复权，拆股、送转比例在 `splits/us`、`splits/cn` 里。K 线、资金费之外按时间排的表（指数、国债、财报指标等），`datetime` 是这一行从什么时候起可以用，不是它说的那一天：说的是哪一天看 `trade_date`、`end_date`。
 
 已发布的数据有更正时，记在[数据改动记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md)里。数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
+
+## 开发
+
+apilot 在我们的私有 monorepo 里开发，每次合并自动同步到这里；外部 PR 也先合进 monorepo。
 
 ## 致谢
 

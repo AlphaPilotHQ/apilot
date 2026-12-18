@@ -4,7 +4,34 @@ English | [中文](https://github.com/AlphaPilotHQ/apilot/blob/main/README.zh-CN
 
 [![SPONSORED BY E2B FOR STARTUPS](https://img.shields.io/badge/SPONSORED%20BY-E2B%20FOR%20STARTUPS-ff3001?style=for-the-badge&labelColor=black)](https://e2b.dev/startups)
 
-The strategy, backtest and factor engine behind [AlphaPilot](https://www.alphapilot.tech). The backtests, factor tests and live runs on AlphaPilot run this code. It is developed in our private monorepo and synced here on every merge; pull requests are merged there first.
+Free market data for crypto, US stocks and mainland China stocks, delisted ones included, and the strategy, backtest and factor engine that runs on it. The backtests, factor tests and live runs on [AlphaPilot](https://www.alphapilot.tech) use this code and this data.
+
+```python
+from datetime import datetime
+
+from apilot.constant import Interval
+from apilot.datafeed.bars import load_bars
+from apilot.datafeed.tables import load_table
+
+bars = load_bars(
+    ["NVDA-USD-STOCK"],
+    Interval.DAILY,
+    start=datetime(2016, 1, 1),
+    end_exclusive=datetime(2026, 1, 1),
+)
+profile = load_table("us", "profile", symbols=["NVDA"])
+```
+
+No account, no key: after `pip install apilot`, the loaders read [AlphaPilot's data](https://www.alphapilot.tech/data) from `https://data.alphapilot.tech`.
+
+| | From | |
+| :--- | :--- | :--- |
+| Crypto | 2020 | About 700 perpetuals from Binance and Hyperliquid, 180 of them delisted. Hourly and daily candles, funding, open interest, spot volume |
+| US stocks and ETFs | 2016 | About 22,900 tickers, 9,600 of them delisted. Daily and hourly candles, splits, dividends, earnings, insider trades, S&P 500 and Nasdaq-100 members by day. Financials from SEC filings since 2009 |
+| Mainland China stocks | 2015 | About 5,500 stocks from the Shanghai and Shenzhen exchanges, 260 of them delisted. Daily candles, splits and dividends, margin trading, CSI 300, 500 and 1000 members by day. Financials from periodic reports |
+| US macro | 2015 | Treasury yields and economic releases |
+
+Tables other than candles and funding record when each row became available, so a backtest sees only what was known at the time.
 
 ## Quickstart
 
@@ -69,29 +96,15 @@ A backtest reads a `Bars` table: one row per instrument per bar.
 
 Both funding columns must be there, even if all null. Wrap the table as `Bars(df, delisted_at={}, leverage={...})` with a leverage for every instrument (1 for spot and stocks), then build `MarketGrid(bars, instruments, interval, Strategy.factors)` and run `BacktestEngine(grid, Strategy, start=...)`, as the quickstart does.
 
-## AlphaPilot's market data
-
-[AlphaPilot's data](https://www.alphapilot.tech/data) covers crypto, US and mainland China stocks (delisted ones included) and fundamentals. It is free and public: no account, no key. The loaders read it from `https://data.alphapilot.tech`:
-
-```python
-from datetime import datetime
-
-from apilot.constant import Interval
-from apilot.datafeed.bars import load_bars
-from apilot.datafeed.tables import load_table
-
-bars = load_bars(
-    ["BTC-USD-PERP", "ETH-USD-PERP"],
-    Interval.DAILY,
-    start=datetime(2024, 1, 1),
-    end_exclusive=datetime(2025, 1, 1),
-)
-profile = load_table("us", "profile", symbols=["AAPL"])
-```
+## Reading the files
 
 `load_bars` adjusts stock prices for splits, not for dividends. To read the files yourself, start from [`index.json`](https://data.alphapilot.tech/index.json): it lists every file, at `https://data.alphapilot.tech/{path}/{period}.parquet`, or `{path}.parquet` for a table without periods. In the files, rows are keyed by `coin`, not `instrument_id`, and stock prices are not adjusted; the split ratios are in `splits/us` and `splits/cn`. In the time-ordered tables other than candles and funding (indices, Treasury yields, fundamentals and the like), `datetime` is when a row becomes usable, not the day it describes: that day is in `trade_date` or `end_date`.
 
 Corrections to published data are listed in the [data changelog](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) (in Chinese). If something is wrong or missing, [open an issue](https://github.com/AlphaPilotHQ/apilot/issues).
+
+## Development
+
+apilot is developed in our private monorepo and synced here on every merge; pull requests are merged there first.
 
 ## Credits
 
