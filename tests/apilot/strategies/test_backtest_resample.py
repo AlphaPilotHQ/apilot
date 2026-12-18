@@ -61,7 +61,7 @@ def _install(monkeypatch, bars: pl.DataFrame, source: Interval) -> None:
     index = {series.path: series, unified.path: unified}
     monkeypatch.setattr(store, "load_index", lambda reader: index)
     monkeypatch.setattr(store, "read_series", _read)
-    monkeypatch.setattr(store, "R2Store", lambda: None)
+    monkeypatch.setattr(store, "PublicStore", lambda: None)
 
 
 class Idle(Strategy):

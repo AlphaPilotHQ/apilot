@@ -49,7 +49,7 @@ def load_table(
         FileNotFoundError: 这个市场没有这张表，或要的年份都没有文件。
         ValueError: 给不按年分的表传了 ``years``。
     """
-    reader = store.R2Store()
+    reader = store.PublicStore()
     keep = pl.lit(True) if symbols is None else pl.col("symbol").is_in(list(symbols))
     names = None
     if (market, table) in BY_CIK:

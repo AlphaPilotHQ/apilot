@@ -166,7 +166,7 @@ def test_us_pool_ranks_stocks_on_trading_days(monkeypatch):
     )
     monkeypatch.setattr(store, "load_index", lambda _: {US_STOCKS: series})
     monkeypatch.setattr(
-        store, "R2Store", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
     )
 
     result = resolve_universe("us_top1000", monday, weekdays[-1])
@@ -208,7 +208,9 @@ def test_resolver_replays_from_history_origin_across_years_and_keeps_delisted(
         reads.append(key)
         return objects[key]
 
-    monkeypatch.setattr(store, "R2Store", lambda: SimpleNamespace(get_bytes=get_bytes))
+    monkeypatch.setattr(
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=get_bytes)
+    )
     start, end = origin + timedelta(days=65), origin + timedelta(days=66)
     result = resolve_universe("top20pct", start, end)
     assert reads == list(objects)
@@ -265,7 +267,7 @@ def test_xyz_pool_is_the_us_stocks_with_an_xyz_perp(monkeypatch):
     monkeypatch.setattr(
         store, "load_index", lambda _: {xyz.path: xyz, stocks.path: stocks}
     )
-    monkeypatch.setattr(store, "R2Store", lambda: None)
+    monkeypatch.setattr(store, "PublicStore", lambda: None)
 
     result = resolve_universe("xyz", START, START + 30 * day)
 
@@ -309,7 +311,7 @@ def test_index_pool_follows_the_members_of_each_day(monkeypatch):
     objects = {"index_members/cn.parquet": table.getvalue()}
     monkeypatch.setattr(store, "load_index", lambda _: {series.path: series})
     monkeypatch.setattr(
-        store, "R2Store", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
     )
 
     result = resolve_universe("csi300", datetime(2026, 6, 14), datetime(2026, 7, 2))

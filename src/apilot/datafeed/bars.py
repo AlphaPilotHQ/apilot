@@ -494,10 +494,10 @@ def load_index(full: dict[str, store.Series] | None = None) -> dict[str, store.S
     那条里同名代码的，那条里没有的代码不给。
 
     Args:
-        full: 已读取的 index；省略时从 R2 读取。
+        full: 已读取的 index；省略时从桶里读。
     """
     if full is None:
-        full = store.load_index(store.R2Store())
+        full = store.load_index(store.PublicStore())
     index = {p: s for p, s in full.items() if s.venue != _SOURCE_ONLY}
     if xyz := index.get(XYZ_PERPS):
         for path, source in XYZ_ROWS.items():
@@ -660,7 +660,7 @@ def _read(
         coins=coins.values(),
         start=start,
         end_exclusive=end_exclusive,
-        reader=store.R2Store(),
+        reader=store.PublicStore(),
         columns=present,
         # 只对日线：小时线的清晨盘前、夜盘本来就只有少数代码成交
         clean=trading_days
@@ -681,7 +681,7 @@ def _split_adjusted(
     成交量乘以那次的比例。除权日当天的 bar 已经是拆股后的价，不动。日线标在交易日零点；
     小时线标的是 UTC 时刻，按 ``session_day`` 换成交易日：冬令时前一天美东 19 点那根标在
     除权日的 UTC 零点，还是拆股前的价。"""
-    raw = store.R2Store().get_bytes(f"splits/{series.venue}.parquet")
+    raw = store.PublicStore().get_bytes(f"splits/{series.venue}.parquet")
     ids = {coin: iid for iid, coin in coins.items()}
     splits = (
         pl.read_parquet(io.BytesIO(raw))
@@ -872,7 +872,7 @@ def _join_tables(
             coins=[store.GLOBAL] if shared else coins.values(),
             start=_EPOCH,
             end_exclusive=until,
-            reader=store.R2Store(),
+            reader=store.PublicStore(),
             columns=cols,
         ).rename({"datetime": "_close"} | {c: f"{table}.{c}" for c in cols})
         if shared:

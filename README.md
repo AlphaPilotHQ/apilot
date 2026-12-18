@@ -71,7 +71,25 @@ Wrap it as `Bars(df, delisted_at={}, leverage={...})`, then build `MarketGrid(ba
 
 ## AlphaPilot's market data
 
-[AlphaPilot's data](https://www.alphapilot.tech/data) covers crypto, US and mainland China stocks (delisted ones included) and fundamentals, and it is free. `load_backtest_bars` and the other loaders read it with storage credentials that are not handed out yet, so they do not work on your machine. To get the files, install the [AlphaPilot plugin](https://github.com/AlphaPilotHQ/alphapilot-plugin) in Claude Code or Codex, sign in and ask your agent to download them. Before you wrap them as `Bars`, turn `coin` into `instrument_id`. Stock prices are not adjusted for splits; the ratios are in `splits/us` and `splits/cn`. In the time-ordered tables other than candles and funding (indices, Treasury yields, fundamentals and the like), `datetime` is when a row becomes usable, not the day it describes: that day is in `trade_date` or `end_date`.
+[AlphaPilot's data](https://www.alphapilot.tech/data) covers crypto, US and mainland China stocks (delisted ones included) and fundamentals. It is free and public: no account, no key. The loaders read it from `https://data.alphapilot.tech`:
+
+```python
+from datetime import datetime
+
+from apilot.constant import Interval
+from apilot.datafeed.bars import load_bars
+from apilot.datafeed.tables import load_table
+
+bars = load_bars(
+    ["BTC-USD-PERP", "ETH-USD-PERP"],
+    Interval.DAILY,
+    start=datetime(2024, 1, 1),
+    end_exclusive=datetime(2025, 1, 1),
+)
+profile = load_table("us", "profile", symbols=["AAPL"])
+```
+
+`load_bars` adjusts stock prices for splits, not for dividends. To read the files yourself, start from [`index.json`](https://data.alphapilot.tech/index.json): it lists every file, at `https://data.alphapilot.tech/{path}/{period}.parquet`, or `{path}.parquet` for a table without periods. In the files, rows are keyed by `coin`, not `instrument_id`, and stock prices are not adjusted; the split ratios are in `splits/us` and `splits/cn`. In the time-ordered tables other than candles and funding (indices, Treasury yields, fundamentals and the like), `datetime` is when a row becomes usable, not the day it describes: that day is in `trade_date` or `end_date`.
 
 Corrections to published data are listed in the [data changelog](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) (in Chinese). If something is wrong or missing, [open an issue](https://github.com/AlphaPilotHQ/apilot/issues).
 

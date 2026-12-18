@@ -121,7 +121,7 @@ def picked(monkeypatch) -> list[Interval]:
     monkeypatch.setattr(store, "read_series", read_series)
     monkeypatch.setattr(
         store,
-        "R2Store",
+        "PublicStore",
         lambda: SimpleNamespace(get_bytes=lambda key: _parquet(no_splits)),
     )
     return picked
@@ -475,7 +475,7 @@ def _od(
         return frame if columns is None else frame.select("datetime", "coin", *columns)
 
     monkeypatch.setattr(store, "load_index", lambda reader: index)
-    monkeypatch.setattr(store, "R2Store", lambda: None)
+    monkeypatch.setattr(store, "PublicStore", lambda: None)
     monkeypatch.setattr(store, "read_series", read_series)
 
 
@@ -702,7 +702,7 @@ def test_hyperliquid_perps_read_the_unified_series_in_their_own_units(monkeypatc
         )
 
     monkeypatch.setattr(store, "load_index", lambda reader: index)
-    monkeypatch.setattr(store, "R2Store", lambda: None)
+    monkeypatch.setattr(store, "PublicStore", lambda: None)
     monkeypatch.setattr(store, "read_series", read_series)
     loaded = load_bars(
         ["kPEPE-USDC-PERP", "FTT-USDC-PERP"],
@@ -800,7 +800,7 @@ def test_delisted_perp_keeps_the_settlement_at_its_last_bar_close(monkeypatch):
         )
 
     monkeypatch.setattr(store, "load_index", lambda reader: index)
-    monkeypatch.setattr(store, "R2Store", lambda: None)
+    monkeypatch.setattr(store, "PublicStore", lambda: None)
     monkeypatch.setattr(store, "read_series", read_series)
     loaded = load_bars(
         ["FTT-USDC-PERP"],
@@ -848,7 +848,7 @@ def test_composite_perp_reads_the_unified_rows_with_its_own_funding(monkeypatch)
         )
 
     monkeypatch.setattr(store, "load_index", lambda reader: index)
-    monkeypatch.setattr(store, "R2Store", lambda: None)
+    monkeypatch.setattr(store, "PublicStore", lambda: None)
     monkeypatch.setattr(store, "read_series", read_series)
     loaded = load_bars(
         ["PEPE-USD-PERP"],
@@ -989,7 +989,7 @@ def test_stock_bars_are_split_adjusted_and_skip_non_trading_days(monkeypatch):
     }
     monkeypatch.setattr(store, "load_index", lambda reader: index)
     monkeypatch.setattr(
-        store, "R2Store", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
     )
 
     loaded = load_bars(
@@ -1076,7 +1076,7 @@ def test_us_hourly_bars_split_by_trading_day_and_keep_thin_hours(monkeypatch):
     }
     monkeypatch.setattr(store, "load_index", lambda reader: index)
     monkeypatch.setattr(
-        store, "R2Store", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
     )
 
     aaa = load_bars(
@@ -1133,7 +1133,7 @@ def test_xyz_perps_read_the_us_stock_bars_of_their_interval(monkeypatch):
     }
     monkeypatch.setattr(store, "load_index", lambda reader: index)
     monkeypatch.setattr(
-        store, "R2Store", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
     )
     sp500 = "xyz:SP500-USDC-PERP"
 
@@ -1210,7 +1210,7 @@ def test_xyz_perps_of_us_stocks_read_the_us_stock_bars(monkeypatch):
     }
     monkeypatch.setattr(store, "load_index", lambda reader: index)
     monkeypatch.setattr(
-        store, "R2Store", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
     )
 
     loaded = load_bars(
@@ -1297,7 +1297,7 @@ def metrics_table(monkeypatch) -> None:
     }
     monkeypatch.setattr(store, "load_index", lambda reader: index)
     monkeypatch.setattr(
-        store, "R2Store", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
     )
 
 

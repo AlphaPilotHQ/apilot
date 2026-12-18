@@ -16,9 +16,8 @@ dependencies = [
     "polars>=1.38.1,<2",
     "numpy>=2.4.2",
     "requests>=2.33.0",
-    # R2 行情桶：采集器写，api、沙箱读；pyjwt 给沙箱签只读临时凭据
+    # 采集器写行情桶用；读走公开地址，不用它
     "boto3>=1.42.0",
-    "pyjwt>=2.10.1",
 ]
 
 [project.urls]

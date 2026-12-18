@@ -32,7 +32,9 @@ def objects(monkeypatch) -> dict[str, bytes]:
             raise FileNotFoundError(key)
         return objects[key]
 
-    monkeypatch.setattr(store, "R2Store", lambda: SimpleNamespace(get_bytes=get_bytes))
+    monkeypatch.setattr(
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=get_bytes)
+    )
     return objects
 
 

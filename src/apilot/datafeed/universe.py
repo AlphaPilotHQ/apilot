@@ -187,7 +187,7 @@ def resolve_universe(
             f"unknown universe {name!r}; available: {', '.join(UNIVERSES)}"
         )
     pool = UNIVERSES[name]
-    reader = store.R2Store()
+    reader = store.PublicStore()
     if index is None:
         index = store.load_index(reader)
     series = index[pool.series]

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import io
 import json
 import time
@@ -10,9 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
-import jwt
 import polars as pl
 import pytest
+import requests
 from apilot.constant import InstrumentKind, Interval
 from apilot.datafeed import store
 from apilot.datafeed.store import (
@@ -469,9 +468,7 @@ def r2_env(monkeypatch):
     monkeypatch.setenv("OPENDATA_R2_BUCKET", "opendata")
     monkeypatch.setenv("R2_ENDPOINT_URL", "https://account.r2.cloudflarestorage.com")
     monkeypatch.setenv("R2_ACCESS_KEY_ID", "key-id")
-    monkeypatch.setenv(
-        "R2_SECRET_ACCESS_KEY", "parent-secret-of-64-hex-chars-like-a-real-r2-key"
-    )
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "secret")
 
 
 def test_r2_store_redownloads_when_the_body_breaks_off(r2_env, monkeypatch):
@@ -529,27 +526,43 @@ def test_r2_update_keeps_what_another_process_wrote_in_between(
     assert objects == [first, b"other", b"other+mine"]
 
 
-def test_sandbox_gets_read_only_credentials_not_the_r2_key(r2_env):
-    """沙箱跑用户代码：拿到能写桶的密钥，就能改掉实盘要读的行情。"""
-    env = store.sandbox_env(300)
+def test_public_store_redownloads_when_the_body_breaks_off(monkeypatch):
+    """连接池只重试到收到响应头，读响应体时断开要自己重下：两种断法各来一次，第三次拿到完整内容。"""
+    breaks = [
+        requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead"),
+        requests.ConnectionError("Read timed out"),
+    ]
+    urls = []
 
-    assert not any(
-        "parent-secret-of-64-hex-chars-like-a-real-r2-key" in value
-        for value in env.values()
+    def get(url, **_):
+        urls.append(url)
+        if breaks:
+            raise breaks.pop(0)
+        return SimpleNamespace(
+            status_code=200, content=b"full", raise_for_status=lambda: None
+        )
+
+    reader = store.PublicStore()
+    monkeypatch.setattr(reader._session, "get", get)
+    monkeypatch.setattr(store.time, "sleep", lambda _: None)
+
+    assert reader.get_bytes(INDEX_KEY) == b"full"
+    assert urls == [f"{store.PUBLIC_URL}/{INDEX_KEY}"] * 3
+
+
+def test_public_store_reports_a_missing_object_as_file_not_found(monkeypatch):
+    """读端按 FileNotFoundError 认「没有这个文件」：没有这张表、还没写过 index。"""
+    reader = store.PublicStore()
+    monkeypatch.setattr(
+        reader._session, "get", lambda url, **_: SimpleNamespace(status_code=404)
     )
-    token = base64.b64decode(env["R2_SESSION_TOKEN"]).decode().removeprefix("jwt/")
-    claims = jwt.decode(
-        token,
-        "parent-secret-of-64-hex-chars-like-a-real-r2-key",
-        algorithms=["HS256"],
-        audience="account.r2.cloudflarestorage.com",
-    )
-    assert (claims["scope"], claims["bucket"]) == ("object-read-only", "opendata")
-    assert claims["exp"] - claims["iat"] == 300
+
+    with pytest.raises(FileNotFoundError, match=r"profile/hk\.parquet"):
+        reader.get_bytes("profile/hk.parquet")
 
 
 def test_r2_store_rejects_blank_credentials(r2_env, monkeypatch):
-    """部署把没配的 secret 传成空串：不拦的话 api 照常启动，签出的链接全被 R2 拒掉。"""
+    """部署把没配的 secret 传成空串：不拦的话采集器照常启动，要写的时候才全被 R2 拒掉。"""
     monkeypatch.setenv("R2_SECRET_ACCESS_KEY", " ")
 
     with pytest.raises(RuntimeError, match="R2_SECRET_ACCESS_KEY"):

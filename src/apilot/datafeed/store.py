@@ -1,6 +1,7 @@
 """R2 上的行情与参考数据存储。
 
-对象（私有桶，读写都走 R2 的 S3 API；沙箱拿宿主签的只读临时凭据，见 ``sandbox_env``）::
+桶是公开的：谁都不用凭据，从 ``PUBLIC_URL`` 读（``PublicStore``），平台的回测、实盘也这样
+读。只有采集器写，走 R2 的 S3 API（``R2Store``）。对象::
 
     index.json
     {name}/{interval}/{venue}/{period}.parquet    series
@@ -48,8 +49,6 @@ index：写入只会扩大 coin 区间，改挂（``SeriesWriter.move``）缩小
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import io
 import json
 import os
@@ -61,11 +60,10 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from typing import Any, Literal, Protocol
-from urllib.parse import urlsplit
 
 import boto3
-import jwt
 import polars as pl
+import requests
 from botocore.config import Config
 from botocore.exceptions import (
     ClientError,
@@ -73,10 +71,15 @@ from botocore.exceptions import (
     ReadTimeoutError,
     ResponseStreamingError,
 )
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 from apilot.constant import InstrumentKind, Interval
 from apilot.models import Instrument
 
+#: 桶的公开地址：不列目录，文件清单在 ``index.json``。实盘也从这里读，所以这个域名上不能开
+#: 边缘缓存（会读到旧的 K 线），限速、拦机器人的规则不能拦到我们的服务器和沙箱。
+PUBLIC_URL = "https://data.alphapilot.tech"
 INDEX_KEY = "index.json"
 #: 不属于任何标的的扩展因子表（宏观）每行的 coin
 GLOBAL = "global"
@@ -86,6 +89,8 @@ KEY_COLUMNS = ("datetime", "coin")
 _DATETIME = pl.Datetime("us")
 #: ``read_series`` 同时下载几个文件
 _DOWNLOADS = 4
+#: 建连、两次收到数据之间最多等几秒
+_HTTP_TIMEOUT = (10, 60)
 #: 追加一批扩展因子表的行要留的时间（``available_from``）：取数在这之前，这里只算写文件和 index
 _WRITE_MARGIN = timedelta(minutes=5)
 _INDEX_LOCK = threading.Lock()
@@ -202,6 +207,50 @@ def period_labels(
 
 class ByteSource(Protocol):
     def get_bytes(self, key: str) -> bytes: ...
+
+
+class PublicStore:
+    """从 ``PUBLIC_URL`` 读桶里的对象，不要凭据。"""
+
+    def __init__(self) -> None:
+        self._session = requests.Session()
+        # 建连失败和 5xx 由连接池重试；``read_series`` 几个线程同时下载，池子要够大
+        retry = Retry(
+            total=4,
+            backoff_factor=1,
+            status_forcelist=(429, 500, 502, 503, 504),
+            raise_on_status=False,
+        )
+        self._session.mount(
+            "https://", HTTPAdapter(pool_maxsize=_DOWNLOADS, max_retries=retry)
+        )
+
+    def get_bytes(self, key: str) -> bytes:
+        """下载一个对象；读到一半连接断开时重新下载，最多 3 次。
+
+        Raises:
+            FileNotFoundError: 对象不存在。
+            requests.RequestException: 3 次都断开，或其他 HTTP 错误。
+        """
+        for delay in (1, 2, None):
+            try:
+                response = self._session.get(
+                    f"{PUBLIC_URL}/{key}", timeout=_HTTP_TIMEOUT
+                )
+            # 连接池只重试到收到响应头，读响应体时断开它不管；走公开地址时 60 天断过 19 次
+            except (
+                requests.ConnectionError,
+                requests.Timeout,
+                requests.exceptions.ChunkedEncodingError,
+            ):
+                if delay is None:
+                    raise
+                time.sleep(delay)
+                continue
+            if response.status_code == 404:
+                raise FileNotFoundError(f"not found: {key}")
+            response.raise_for_status()
+            return response.content
 
 
 def read_parquet(
@@ -398,46 +447,35 @@ class MemoryStore:
             self.put_bytes(key, data, content_type=content_type)
 
 
-def _r2_env() -> dict[str, str]:
-    """R2 的桶名、地址与密钥。
-
-    Raises:
-        RuntimeError: 有环境变量没配或是空的。部署把没配的 secret 传成空串，读成空的不拦，
-            签出的链接、发出的请求要到用的时候才被 R2 拒掉。
-    """
-    env = {
-        name: os.environ.get(name, "").strip()
-        for name in (
-            "OPENDATA_R2_BUCKET",
-            "R2_ENDPOINT_URL",
-            "R2_ACCESS_KEY_ID",
-            "R2_SECRET_ACCESS_KEY",
-        )
-    }
-    if missing := [name for name, value in env.items() if not value]:
-        raise RuntimeError(f"missing env: {', '.join(missing)}")
-    return env
-
-
 class R2Store:
-    """Cloudflare R2（S3 兼容）。凭据来自 ``R2_*`` / ``OPENDATA_R2_BUCKET`` 环境变量；
-    沙箱里是 ``sandbox_env`` 签的临时凭据，多一个 ``R2_SESSION_TOKEN``。"""
+    """采集器的写端：Cloudflare R2 的 S3 API，凭据来自 ``R2_*`` / ``OPENDATA_R2_BUCKET``
+    环境变量。写之前要读的也从这里读：``update_bytes`` 要对象的 ETag。"""
 
     def __init__(self) -> None:
         """读环境变量建 S3 客户端，不发请求。
 
         Raises:
-            RuntimeError: R2 环境变量没配。
+            RuntimeError: 有环境变量没配或是空的。部署把没配的 secret 传成空串，读成空的不拦，
+                发出的请求要到用的时候才被 R2 拒掉。
         """
-        env = _r2_env()
+        env = {
+            name: os.environ.get(name, "").strip()
+            for name in (
+                "OPENDATA_R2_BUCKET",
+                "R2_ENDPOINT_URL",
+                "R2_ACCESS_KEY_ID",
+                "R2_SECRET_ACCESS_KEY",
+            )
+        }
+        if missing := [name for name, value in env.items() if not value]:
+            raise RuntimeError(f"missing env: {', '.join(missing)}")
         self._bucket = env["OPENDATA_R2_BUCKET"]
-        # 默认 session 不能在几个线程里同时建 client，agent 几个会话会同时读行情
+        # 默认 session 不能在几个线程里同时建 client，采集器的几个任务在不同线程里同时跑
         self._client = boto3.session.Session().client(
             "s3",
             endpoint_url=env["R2_ENDPOINT_URL"],
             aws_access_key_id=env["R2_ACCESS_KEY_ID"],
             aws_secret_access_key=env["R2_SECRET_ACCESS_KEY"],
-            aws_session_token=os.environ.get("R2_SESSION_TOKEN"),
             region_name="auto",
             config=Config(
                 signature_version="s3v4",
@@ -466,7 +504,7 @@ class R2Store:
                 if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
                     raise FileNotFoundError(f"not found: {key}") from e
                 raise
-            # 发请求时断连 boto3 自己重试，读响应体时断开它不管；走公共域名时 60 天断过 19 次
+            # 发请求时断连 boto3 自己重试，读响应体时断开它不管
             except (IncompleteReadError, ReadTimeoutError, ResponseStreamingError):
                 if delay is None:
                     raise
@@ -508,48 +546,6 @@ class R2Store:
             except ClientError as e:
                 if e.response["Error"]["Code"] != "PreconditionFailed":
                     raise
-
-    def presign(self, key: str, expires_s: int) -> str:
-        """对象的限时下载链接：本地算签名，不发请求，也不检查对象在不在。"""
-        return self._client.generate_presigned_url(
-            "get_object",
-            Params={"Bucket": self._bucket, "Key": key},
-            ExpiresIn=expires_s,
-        )
-
-
-def sandbox_env(ttl_s: int) -> dict[str, str]:
-    """沙箱读行情桶用的环境变量：用 R2 密钥在本地签一份只读临时凭据，不发请求。
-
-    沙箱里跑用户代码，拿到这份凭据也只能列和读整个桶，``ttl_s`` 秒后 R2 拒绝；签名用的
-    密钥不进沙箱。格式见 https://developers.cloudflare.com/r2/api/s3/temporary-credentials/。
-
-    Raises:
-        RuntimeError: R2 环境变量没配。
-    """
-    env = _r2_env()
-    host = urlsplit(env["R2_ENDPOINT_URL"]).hostname
-    now = int(time.time())
-    token = jwt.encode(
-        {
-            "bucket": env["OPENDATA_R2_BUCKET"],
-            "scope": "object-read-only",
-            # 账户 id 是 R2 地址的第一段
-            "sub": host.split(".")[0],
-            "iss": env["R2_ACCESS_KEY_ID"],
-            "aud": host,
-            "iat": now,
-            "exp": now + ttl_s,
-        },
-        env["R2_SECRET_ACCESS_KEY"],
-        algorithm="HS256",
-    )
-    # 密钥 id 沿用，密钥换成临时的
-    return {
-        **env,
-        "R2_SECRET_ACCESS_KEY": hashlib.sha256(token.encode()).hexdigest(),
-        "R2_SESSION_TOKEN": base64.b64encode(f"jwt/{token}".encode()).decode(),
-    }
 
 
 def normalize_rows(df: pl.DataFrame) -> pl.DataFrame:

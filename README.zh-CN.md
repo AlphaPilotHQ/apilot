@@ -71,7 +71,25 @@ class Trend(Strategy):
 
 ## AlphaPilot 的行情数据
 
-[AlphaPilot 的数据](https://www.alphapilot.tech/data)有加密货币、美股、A 股（含退市股）和基本面，全部免费。`load_backtest_bars` 等加载函数要用存储凭据读这些数据，凭据还没有对外发放，所以在你的电脑上暂时用不了。要拿到文件，请在 Claude Code、Codex 里安装 [AlphaPilot 插件](https://github.com/AlphaPilotHQ/alphapilot-plugin)，登录后让 agent 下载。包成 `Bars` 之前，要把 `coin` 列换成 `instrument_id`；股票价格未复权，拆股、送转比例在 `splits/us`、`splits/cn` 里。K 线、资金费之外按时间排的表（指数、国债、财报指标等），`datetime` 是这一行从什么时候起可以用，不是它说的那一天：说的是哪一天看 `trade_date`、`end_date`。
+[AlphaPilot 的数据](https://www.alphapilot.tech/data)有加密货币、美股、A 股（含退市股）和基本面，免费公开，不用注册、不用 key。加载函数直接从 `https://data.alphapilot.tech` 读：
+
+```python
+from datetime import datetime
+
+from apilot.constant import Interval
+from apilot.datafeed.bars import load_bars
+from apilot.datafeed.tables import load_table
+
+bars = load_bars(
+    ["BTC-USD-PERP", "ETH-USD-PERP"],
+    Interval.DAILY,
+    start=datetime(2024, 1, 1),
+    end_exclusive=datetime(2025, 1, 1),
+)
+profile = load_table("us", "profile", symbols=["AAPL"])
+```
+
+`load_bars` 读出的股票价格按拆股、送转调整过，没按分红调整。要自己读文件，从 [`index.json`](https://data.alphapilot.tech/index.json) 开始：它列出了每个文件，地址是 `https://data.alphapilot.tech/{path}/{period}.parquet`，不分期的表是 `{path}.parquet`。文件里每行按 `coin` 标，不是 `instrument_id`；股票价格未复权，拆股、送转比例在 `splits/us`、`splits/cn` 里。K 线、资金费之外按时间排的表（指数、国债、财报指标等），`datetime` 是这一行从什么时候起可以用，不是它说的那一天：说的是哪一天看 `trade_date`、`end_date`。
 
 已发布的数据有更正时，记在[数据改动记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md)里。数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
