@@ -1231,8 +1231,8 @@ TABLE_DAYS = [datetime(2025, 1, d) for d in (6, 7, 8)]
 @pytest.fixture
 def metrics_table(monkeypatch) -> None:
     """美股 AAA 三个交易日的日线，xyz 上挂着 ``xyz:AAA``；美股的扩展因子表
-    ``metrics``：AAA 的 pe 在 2023 年记过 10、01-06 盘后 21:05 改成 20。表从没记过
-    采到哪。"""
+    ``metrics``：AAA 的 pe 在 2023 年记过 10，01-06 盘后 21:05 改成 20，01-07 收盘前 20:55
+    改成 30，01-08 收盘那一刻 21:00 改成 40。表从没记过采到哪。"""
 
     def metrics(rows: list[tuple[datetime, str, float]]) -> bytes:
         return _parquet(
@@ -1259,7 +1259,11 @@ def metrics_table(monkeypatch) -> None:
         ),
         "metrics/1d/us/2023.parquet": metrics([(datetime(2023, 3, 1), "AAA", 10.0)]),
         "metrics/1d/us/2025.parquet": metrics(
-            [(datetime(2025, 1, 6, 21, 5), "AAA", 20.0)]
+            [
+                (datetime(2025, 1, 6, 21, 5), "AAA", 20.0),
+                (datetime(2025, 1, 7, 20, 55), "AAA", 30.0),
+                (datetime(2025, 1, 8, 21), "AAA", 40.0),
+            ]
         ),
     }
     synced = TABLE_DAYS[-1] + timedelta(days=1)
@@ -1313,16 +1317,50 @@ def _pe(instruments: list[str], **kwargs) -> dict[str, list[float | None]]:
 
 
 @pytest.mark.parametrize("live", [False, True])
-def test_table_rows_join_bars_that_open_after_them(metrics_table, live):
-    """日线 bar 标在零点、按当天收盘成交：01-06 盘后 21:05 发的数据进 01-06 那根就是读到
-    未来，01-07 那根才第一次读到。只存变化：2023 年记的状态在 2025 年的窗口里仍是当时的
-    值；实盘不因为表没记采到哪就不决策。"""
-    assert _pe(["AAA-USD-STOCK"], live=live) == {"AAA-USD-STOCK": [10.0, 20.0, 20.0]}
+def test_table_rows_join_bars_that_close_after_them(metrics_table, live):
+    """日线 bar 标在零点、按当天美东 16 点（冬令时 21:00 UTC）的收盘成交：01-06 盘后 21:05
+    才有的数据进 01-06 那根就是读到未来；01-07 收盘前 5 分钟有的，01-07 那根就用，等到 01-08
+    白晚一天；正好在收盘那一刻有的也用，末根也一样。只存变化：2023 年记的状态在 2025 年的窗口
+    里仍是当时的值；实盘不因为表没记采到哪就不决策。"""
+    assert _pe(["AAA-USD-STOCK"], live=live) == {"AAA-USD-STOCK": [10.0, 30.0, 40.0]}
+
+
+def test_a_bar_cut_off_by_the_window_joins_rows_up_to_the_window_end(metrics_table):
+    """窗口在末根收盘前结束（只读到 01-08 12:00，那根 21:00 才收盘；4 小时线读到 10:00 也
+    一样）：末根只接到窗口结束那一刻，收盘时才有的 40 不能接进来。"""
+    df = load_bars(
+        ["AAA-USD-STOCK"],
+        Interval.DAILY,
+        start=TABLE_DAYS[0],
+        end_exclusive=TABLE_DAYS[-1] + timedelta(hours=12),
+        columns=["metrics.pe"],
+    ).df
+    assert df.sort("datetime")["metrics.pe"].to_list() == [10.0, 30.0, 30.0]
+
+
+@pytest.mark.parametrize(
+    ("venue", "interval", "opened", "closes"),
+    [
+        # 美东 16 点：冬令时 21:00 UTC、夏令时 20:00 UTC
+        ("us", Interval.DAILY, datetime(2025, 1, 6), datetime(2025, 1, 6, 21)),
+        ("xyz", Interval.DAILY, datetime(2025, 7, 1), datetime(2025, 7, 1, 20)),
+        # 北京 15 点
+        ("cn", Interval.DAILY, datetime(2025, 1, 6), datetime(2025, 1, 6, 7)),
+        ("crypto", Interval.DAILY, datetime(2025, 1, 6), datetime(2025, 1, 7)),
+        ("us", Interval.HOUR, datetime(2025, 1, 6, 14), datetime(2025, 1, 6, 15)),
+        ("crypto", Interval.HOUR4, datetime(2025, 1, 6, 4), datetime(2025, 1, 6, 8)),
+    ],
+)
+def test_a_bar_closes_when_its_market_does(venue, interval, opened, closes):
+    """扩展因子表按 bar 收盘那一刻接：股票日线的收盘记早了，盘后的数据进当天那根；记成次日
+    零点，当天盘中公布的 CPI 要到第二天才用上。"""
+    frame = pl.DataFrame({"datetime": [opened]})
+    assert frame.select(bars._close(venue, interval)).item() == closes
 
 
 def test_table_is_read_from_the_market_the_bars_come_from(metrics_table):
     """xyz 永续读美股的表。"""
-    assert _pe(["xyz:AAA-USDC-PERP"]) == {"xyz:AAA-USDC-PERP": [10.0, 20.0, 20.0]}
+    assert _pe(["xyz:AAA-USDC-PERP"]) == {"xyz:AAA-USDC-PERP": [10.0, 30.0, 40.0]}
 
 
 @pytest.mark.parametrize(

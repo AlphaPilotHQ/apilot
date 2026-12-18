@@ -24,8 +24,9 @@ Hyperliquid 长；资金费两家各一列；持仓量、多空比与现货是 B
 
 扩展因子表（``store`` 里的约定）的列写成 ``表名.列名``，读行情所在市场（``rows_of``）的
 那张表；市场里没有这张表的标的这些列为空。表的行是状态、只存变化，整段历史从头读起，
-每根 bar 取 ``datetime`` 不晚于 bar 开盘的最后一行：bar 的时间戳不是收盘时刻（美股日线
-标在零点、收盘在当天 21:00 UTC），盘后发布的数据不能进当天那根。
+每根 bar 取 ``datetime`` 不晚于它收盘那一刻（``_close``）的最后一行：策略在收盘时决策、按
+收盘价成交，那一刻已经拿到的数据都用得上，之后才有的要等下一根。各表的 ``datetime`` 由
+采集器按实盘拿得到的时刻记，实盘在同一根 bar 上读到的才和回测一样。
 
 实盘与回测读同一份 OD，采集器是唯一写端。实盘多一个前提：要读的每条行情 series 都已经
 采到决策 bar 收盘（``Series.synced_until``），没采到就抛 ``DataNotReadyError`` 等下一轮；
@@ -64,6 +65,9 @@ from apilot.factor.dsl import calculate_expressions
 
 #: series 的 venue → 它按哪个交易所的日历出 bar；不在表里的全年无休
 _CALENDARS = {"xyz": "us", "us": "us", "cn": "cn"}
+#: 股票日线收盘的当地时刻：交易日历 → (时区, 几点)。美股提前到 13 点收盘的半天市（一年两三
+#: 天）也按 16 点算
+_DAILY_CLOSES = {"us": ("America/New_York", 16), "cn": ("Asia/Shanghai", 15)}
 # 时间戳就是可用时刻的 series；其余 series 的时间戳是区间开盘，收盘才可用
 _POINT_SERIES = frozenset({"funding"})
 #: Hyperliquid 永续的 K 线 → 它的行实际读的统一行情；其余各类行情读统一行情那个市场的
@@ -796,16 +800,33 @@ def extra_tables(
     return found
 
 
+def _close(venue: str, interval: Interval) -> pl.Expr:
+    """``venue`` 上一根 ``interval`` 的 bar 收盘的时刻（naive UTC）。全天交易的和日内的是开盘
+    加一个周期；股票日线标在交易日零点，收盘在当地下午（``_DAILY_CLOSES``）。"""
+    opened = pl.col("datetime")
+    calendar = _CALENDARS.get(venue)
+    if calendar is None or interval is not Interval.DAILY:
+        return opened + interval.step
+    zone, hour = _DAILY_CLOSES[calendar]
+    return (
+        (opened + timedelta(hours=hour))
+        .dt.replace_time_zone(zone)
+        .dt.convert_time_zone("UTC")
+        .dt.replace_time_zone(None)
+    )
+
+
 def _join_tables(
     bars: pl.DataFrame,
     tables: Mapping[str, list[str]],
     rows: store.Series,
     coins: Mapping[str, str],
     index: Mapping[str, store.Series],
-    *,
+    interval: Interval,
     end_exclusive: datetime,
 ) -> pl.DataFrame:
-    """给 ``bars`` 接上扩展因子表的列 ``表名.列名``：每根 bar 取不晚于它开盘的最后一行。
+    """给 ``bars`` 接上扩展因子表的列 ``表名.列名``：每根 bar 取不晚于它收盘那一刻的最后一行，
+    窗口在 bar 收盘前结束的（末根没收完的桶）取不晚于窗口结束的。
 
     Args:
         bars: 已合成到目标粒度的一组标的。
@@ -814,12 +835,22 @@ def _join_tables(
             （``extra_tables``）。
         coins: 标的 id → 它在 ``rows`` 里的 coin。
         index: ``load_index`` 的结果。
-        end_exclusive: 不含结束（naive UTC）。
+        interval: ``bars`` 的粒度。
+        end_exclusive: 加载窗口的结束。
 
     Raises:
         ValueError: 同名的表不止一张，或表里没有要的列。
     """
+    if not tables:
+        return bars
     available = extra_tables(index, rows.venue)
+    bars = bars.with_columns(
+        pl.min_horizontal(_close(rows.venue, interval), pl.lit(end_exclusive)).alias(
+            "_close"
+        )
+    ).sort("_close")
+    # 正好在末根收盘那一刻可用的行也要
+    until = bars["_close"].max() + _TICK
     for table, cols in tables.items():
         series = available.get(table)
         if series is None:
@@ -840,24 +871,24 @@ def _join_tables(
             series,
             coins=[store.GLOBAL] if shared else coins.values(),
             start=_EPOCH,
-            end_exclusive=end_exclusive,
+            end_exclusive=until,
             reader=store.R2Store(),
             columns=cols,
-        ).rename({c: f"{table}.{c}" for c in cols})
+        ).rename({"datetime": "_close"} | {c: f"{table}.{c}" for c in cols})
         if shared:
             values = values.drop("coin")
         else:
             values = values.with_columns(
                 pl.col("coin").replace_strict({c: iid for iid, c in coins.items()})
             ).rename({"coin": "instrument_id"})
-        bars = bars.sort("datetime").join_asof(
-            values.sort("datetime"),
-            on="datetime",
+        bars = bars.join_asof(
+            values.sort("_close"),
+            on="_close",
             by=None if shared else "instrument_id",
             strategy="backward",
             check_sortedness=False,
         )
-    return bars
+    return bars.drop("_close")
 
 
 #: 分块合成的块长（月），块越短合成时的内存越省
@@ -1039,7 +1070,8 @@ def load_bars(
             source,
             {iid: rows_of(kline, c, index)[1] for iid, c in coins.items()},
             index,
-            end_exclusive=end_exclusive,
+            interval,
+            end_exclusive,
         )
         frames.append(
             bars.select("datetime", "instrument_id", *wanted).with_columns(
