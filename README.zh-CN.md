@@ -98,7 +98,7 @@ class Trend(Strategy):
 
 ## 直接读文件
 
-`load_bars` 读出的股票价格按拆股、送转调整过，没按分红调整。要自己读文件，从 [`index.json`](https://data.alphapilot.tech/index.json) 开始：它列出了每个文件，地址是 `https://data.alphapilot.tech/{path}/{period}.parquet`，不分期的表是 `{path}.parquet`。文件里每行按 `coin` 标，不是 `instrument_id`；股票价格未复权，拆股、送转比例在 `splits/us`、`splits/cn` 里。K 线、资金费之外按时间排的表（指数、国债、财报指标等），`datetime` 是这一行从什么时候起可以用，不是它说的那一天：说的是哪一天看 `trade_date`、`end_date`。
+`load_bars` 读出的股票价格按拆股、送转调整过，没按分红调整。要自己读文件，从 [`index.json`](https://data.alphapilot.tech/index.json) 开始：它列出了每个文件，地址是 `https://data.alphapilot.tech/{path}/{period}.parquet`，不分期的表是 `{path}.parquet`。文件里每行按 `coin` 标，不是 `instrument_id`；股票价格未复权，拆股、送转比例在 `splits/us`、`splits/cn` 里。A 股的配股也记在 `splits/cn`：记的是除权日价格的复权比例，不是股数的倍数，因为配到的股是股东另外掏钱买的。K 线、资金费之外按时间排的表（指数、国债、财报指标等），`datetime` 是这一行从什么时候起可以用，不是它说的那一天：说的是哪一天看 `trade_date`、`end_date`。
 
 已发布的数据有更正时，记在[数据改动记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md)里。数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
