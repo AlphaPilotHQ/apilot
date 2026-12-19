@@ -55,7 +55,7 @@ financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 
 **不用 apilot 也能直接下载 Parquet 文件**，用 DuckDB、Polars 或 R 分析。例如：[2025 年美股日线](https://data.alphapilot.tech/kline/1d/us/2025.parquet)（未复权）。
 
-[数据目录](https://www.alphapilot.tech/zh-CN/data) · [文件索引](https://data.alphapilot.tech/index.json) · [文件格式](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md#data) · [数据更新记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [反馈数据问题](https://github.com/AlphaPilotHQ/apilot/issues)
+[数据目录](https://www.alphapilot.tech/zh-CN/data) · [文件索引](https://data.alphapilot.tech/index.json) · [文件格式](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md#data) · [数据更新记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [A 股公告原文里的错误](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/cn-filing-errors.zh-CN.md) · [反馈数据问题](https://github.com/AlphaPilotHQ/apilot/issues)
 
 ## 加密货币多因子选币：用 LightGBM 构建多空组合
 
