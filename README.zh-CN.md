@@ -59,7 +59,7 @@ financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 
 ## 加密货币多因子选币：用 LightGBM 构建多空组合
 
-**同一个模型，换一天调仓还能赚钱吗？** 从一个突破因子开始，训练模型预测未来 7 天的收益排名，再把一周七个调仓日都跑一遍。
+先检验突破因子，再用 LightGBM 预测永续合约未来 7 天的收益排名，最后回测一个每周调仓的多空组合。
 
 [完整 Python 示例](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/crypto_ml.py) · [策略与回测参考](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md)
 
@@ -69,7 +69,7 @@ pip install "apilot[training]"
 python examples/crypto_ml.py
 ```
 
-apilot 不内置图表。以下截图由 AlphaPilot 网页根据本地计算结果生成。想看交互式报告，可以[通过 MCP 连接 AlphaPilot](https://www.alphapilot.tech/zh-CN/agent-setup)，让 AI 助手运行研究。
+apilot 不内置图表。点击下方截图可在 AlphaPilot 查看交互式报告，也可以[通过 MCP 连接 AlphaPilot](https://www.alphapilot.tech/zh-CN/agent-setup)，让 AI 助手帮你检验策略。
 
 ### 1. 检验突破因子
 
@@ -82,13 +82,15 @@ breakout = "close / delay(max(high, 20), 1) - 1"
 )
 ```
 
-![20 日突破因子的累计 Rank IC 和分组收益](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout-zh.png)
+[![突破因子的 Rank IC、分组收益和扣费后多空净值](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/zh-CN/factor/1ahruptlzi)
+
+[查看完整因子检验报告 ↗](https://www.alphapilot.tech/zh-CN/factor/1ahruptlzi)
 
 ### 2. 用 LightGBM 合成 11 个因子
 
 成交量放大，可能是交易笔数增加，也可能是每笔交易金额变大。用过去 7 天的总成交额除以成交笔数，把平均每笔成交额与突破、主动买入、持仓量变化、资金费率等信号一起交给模型。
 
-按时间顺序留出最后 20% 的日期做验证和早停。等最后一笔 7 天收益确定后，再用冻结的模型回测。
+按时间顺序留出最后 20% 的日期做验证和早停，模型在验证集上的平均 Rank IC 为 **0.084**。等最后一笔 7 天收益确定后，再用冻结的模型回测。
 
 ```python
 trained = train_model(
@@ -96,7 +98,9 @@ trained = train_model(
 )
 ```
 
-![LightGBM 的训练与验证区间，以及按分裂增益排列的主要特征](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm-zh.png)
+[![LightGBM 训练区间、11 个特征的重要性和验证集 Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/zh-CN/factor/1c454ofyzt)
+
+[查看完整模型训练报告 ↗](https://www.alphapilot.tech/zh-CN/factor/1c454ofyzt)
 
 ### 3. 回测多空组合
 
@@ -111,21 +115,9 @@ models = {"m_crypto": model}
 
 2025 年 1 月 8 日至 2026 年 11 月 30 日，周一调仓，计入资金费和单边万三交易成本，累计收益 **55.19%**，最大回撤 **22.36%**。
 
-![周一调仓的回测收益、基准和多空敞口](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio-zh.png)
+[![周一调仓的收益曲线、多空敞口、月度收益和成交记录](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/zh-CN/backtest/9c173n3bv3)
 
-**按单边 3 bp 计算，七个调仓日均盈利；成本升到 9.5 bp，周三调仓转为亏损。** 我们用这段历史比较过因子组合和仓位规则，因此这不是独立的样本外验证。
-
-按 UTC 日线的开盘日期标记调仓日，以该日收盘价成交。
-
-| 调仓日 | 年化收益 · 单边 3 bp | 年化收益 · 单边 9.5 bp |
-| :--- | ---: | ---: |
-| 周一 | 26.13% | 15.88% |
-| 周二 | 13.82% | 4.73% |
-| 周三 | 6.01% | -2.32% |
-| 周四 | 20.05% | 10.38% |
-| 周五 | 32.04% | 21.31% |
-| 周六 | 67.77% | 54.40% |
-| 周日 | 50.17% | 38.26% |
+[查看完整回测报告 ↗](https://www.alphapilot.tech/zh-CN/backtest/9c173n3bv3)
 
 ## 用 AI 研究策略，实盘交易
 

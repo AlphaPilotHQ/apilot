@@ -59,7 +59,7 @@ financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 
 ## Crypto: build a long/short portfolio with LightGBM
 
-**Does the same model still make money if you change the rebalance day?** Start with a breakout signal, train a model to rank 7-day returns and run the same strategy on each of the seven days of the week.
+Test a breakout signal, use LightGBM to predict how perpetual contracts will rank by return over the next 7 days, then backtest a weekly long/short portfolio.
 
 [Full Python example](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/crypto_ml.py) · [Strategy and backtest reference](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.md)
 
@@ -69,7 +69,7 @@ pip install "apilot[training]"
 python examples/crypto_ml.py
 ```
 
-apilot returns data and results, not charts. The screenshots below show results from this local run rendered by AlphaPilot's web app. For interactive reports, [connect your AI agent to AlphaPilot via MCP](https://www.alphapilot.tech/agent-setup) and ask it to run the research.
+apilot does not include charts. Click any screenshot to explore the interactive report on AlphaPilot, or [connect your AI agent via MCP](https://www.alphapilot.tech/agent-setup) to run your own research.
 
 ### 1. Test a breakout factor
 
@@ -82,13 +82,15 @@ breakout = "close / delay(max(high, 20), 1) - 1"
 )
 ```
 
-![Cumulative Rank IC and quantile returns for the 20-day breakout](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)
+[![Breakout Rank IC, quantile returns and long-short NAV after costs](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/factor/1ahruptlzi)
+
+[View the full factor report ↗](https://www.alphapilot.tech/factor/1ahruptlzi)
 
 ### 2. Combine 11 factors with LightGBM
 
 Trading volume can rise because there are more trades or because each trade is larger. Divide total dollar volume over the past 7 days by the number of trades. Combine this average trade size with breakout, taker buying, changes in open interest, funding rates and other signals.
 
-Reserve the last 20% of dates for validation and early stopping. Freeze the model and wait until the final 7-day return is known before starting the backtest.
+Use the last 20% of dates for validation and early stopping. The model achieved a mean validation Rank IC of **0.084**. Freeze the model and wait until the final 7-day return is known before starting the backtest.
 
 ```python
 trained = train_model(
@@ -96,7 +98,9 @@ trained = train_model(
 )
 ```
 
-![LightGBM training and validation windows and leading features by split gain](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)
+[![LightGBM training window, importance of all 11 features and validation Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/factor/1c454ofyzt)
+
+[View the full model training report ↗](https://www.alphapilot.tech/factor/1c454ofyzt)
 
 ### 3. Backtest the portfolio
 
@@ -111,21 +115,9 @@ Each side targets 100% of equity (2× gross exposure). Weight each side by inver
 
 From January 8, 2025 through November 30, 2026, the Monday portfolio returned **55.19%** with a **22.36%** maximum drawdown, including funding and 3 bps per trade.
 
-![Monday backtest, benchmark and long and short exposures](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)
+[![Monday backtest with returns, exposure, monthly returns and trades](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/backtest/9c173n3bv3)
 
-**At 3 bps per fill, all seven schedules made money. At 9.5 bps, the Wednesday portfolio lost money.** We also used this period to compare features and sizing rules, so it is not an untouched holdout.
-
-Rebalance days refer to the UTC opening date of each daily bar. Trades fill at its close.
-
-| Rebalance day | Annualized · 3 bps per fill | Annualized · 9.5 bps per fill |
-| :--- | ---: | ---: |
-| Mon | 26.13% | 15.88% |
-| Tue | 13.82% | 4.73% |
-| Wed | 6.01% | -2.32% |
-| Thu | 20.05% | 10.38% |
-| Fri | 32.04% | 21.31% |
-| Sat | 67.77% | 54.40% |
-| Sun | 50.17% | 38.26% |
+[View the full backtest report ↗](https://www.alphapilot.tech/backtest/9c173n3bv3)
 
 ## Research with AI and trade live
 
