@@ -36,7 +36,7 @@ A backtest reads a `Bars` table: one row per instrument per bar.
 | `funding_rate` | Hyperliquid hourly funding rate, mean within the bar; null where there is none |
 | `binance_funding_rate` | Binance funding, sum within the bar; null where there is none |
 
-Both funding columns must be there, even if all null. Wrap the table in `Bars(df, delisted_at={}, leverage=leverage)`, where `leverage` maps each instrument ID to its leverage (1 for spot and stocks). Use these bars instead of `load_backtest_bars(...)` in the [quickstart](../examples/quickstart.py).
+Both funding columns must be there, even if all null. Wrap the table in `Bars(df, delisted_at={}, leverage=leverage)`, where `leverage` maps each instrument ID to its leverage (1 for spot and stocks). Use these bars instead of `load_backtest_bars(...)` in the [S&P 500 example](../examples/survivorship_bias.py).
 
 ## Data
 

@@ -36,7 +36,7 @@
 | `funding_rate` | Hyperliquid 每小时资金费率在 bar 内的均值，没有就留空 |
 | `binance_funding_rate` | Binance 资金费在 bar 内的合计，没有就留空 |
 
-两个资金费列都要有，可以全空。把[快速开始示例](../examples/quickstart.py)中的 `load_backtest_bars(...)` 换成 `Bars(df, delisted_at={}, leverage=leverage)`。`leverage` 是从标的 ID 到杠杆倍数的字典，现货和股票填 1。
+两个资金费列都要有，可以全空。把[标普 500 等权回测](../examples/survivorship_bias.py)中的 `load_backtest_bars(...)` 换成 `Bars(df, delisted_at={}, leverage=leverage)`。`leverage` 是从标的 ID 到杠杆倍数的字典，现货和股票填 1。
 
 <a name="data"></a>
 

@@ -57,61 +57,89 @@ financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 
 [数据目录](https://www.alphapilot.tech/zh-CN/data) · [文件索引](https://data.alphapilot.tech/index.json) · [文件格式](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md#data) · [数据更新记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [反馈数据问题](https://github.com/AlphaPilotHQ/apilot/issues)
 
-## 策略回测
+## 加密货币多因子选币：用 LightGBM 构建多空组合
 
-[第一个策略](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/quickstart.py)：BTC 收盘价高于 50 日均线时做多，否则做空。建仓后只在方向改变时交易。
+**同一个模型，换一天调仓还能赚钱吗？** 从一个突破因子开始，训练模型预测未来 7 天的收益排名，再把一周七个调仓日都跑一遍。
 
-```python
-from typing import ClassVar
-
-from apilot import BarData, Strategy
-
-INSTRUMENT = "BTC-USD-PERP"
-
-
-class Trend(Strategy):
-    factors: ClassVar[dict[str, str]] = {"trend": "close / mean(close, 50) - 1"}
-
-    def on_data(self, bars: dict[str, BarData]) -> None:
-        target = 1.0 if bars[INSTRUMENT].get("trend") > 0 else -1.0
-        if self.get_pos(INSTRUMENT) * target <= 0:
-            self.rebalance({INSTRUMENT: target})
-```
+[完整 Python 示例](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/crypto_ml.py) · [策略与回测参考](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md)
 
 ```bash
 git clone https://github.com/AlphaPilotHQ/apilot && cd apilot
-python examples/quickstart.py
+pip install "apilot[training]"
+python examples/crypto_ml.py
 ```
 
-[策略写法、因子算子与回测规则](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md)
+apilot 不内置图表。以下截图由 AlphaPilot 网页根据本地计算结果生成。想看交互式报告，可以[通过 MCP 连接 AlphaPilot](https://www.alphapilot.tech/zh-CN/agent-setup)，让 AI 助手运行研究。
 
-### 海龟交易法则：只做 BTC，还是交易 50 个币？
+### 1. 检验突破因子
 
-2020 年 8 月至 2026 年 12 月，只做 BTC 的累计收益为 **179%**。每天按过去 30 天成交额选出前 50 个币，沿用同一套规则，累计收益为 **542%**。后者的平均敞口约为前者的 2.7 倍。
+每天按过去 30 天的日均成交额选取前 50% 的永续合约（`all_top50pct`）。2021–2024 年，收盘价相对前 20 天最高价的位置，与未来 7 天收益的平均 Rank IC 为 **0.031**。
 
-![海龟策略在 BTC 和成交额前 50 个币上的净值与回撤](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/turtle.png)
+```python
+breakout = "close / delay(max(high, 20), 1) - 1"
+(signal,) = factor_test(
+    **research, factors={"breakout": breakout}, periods=[1, 3, 7, 14], models={}
+)
+```
 
-[源码](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) · [在 Colab 运行](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) · [BTC 回测报告](https://www.alphapilot.tech/backtest/x5xziurv31) · [前 50 币种回测报告](https://www.alphapilot.tech/backtest/umn7vsduer)
+![20 日突破因子的累计 Rank IC 和分组收益](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout-zh.png)
 
-### A 股轮动：1 元变 26 元，有多少靠的是事后选股？
+### 2. 用 LightGBM 合成 11 个因子
 
-用 2026 年挑出的 20 只消费和科技龙头股，从 2016 年起每周轮动，1 元变成了 **26 元**。换成每个调仓日的沪深 300 成分股，同样的规则让 1 元变成了 **1.18 元**。
+成交量放大，可能是交易笔数增加，也可能是每笔交易金额变大。用过去 7 天的总成交额除以成交笔数，把平均每笔成交额与突破、主动买入、持仓量变化、资金费率等信号一起交给模型。
 
-![周轮动策略期末净值：事后挑选的龙头股为 26，历史沪深 300 成分股为 1.18](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/consumer_tech.png)
+按时间顺序留出最后 20% 的日期做验证和早停。等最后一笔 7 天收益确定后，再用冻结的模型回测。
 
-[源码](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) · [在 Colab 运行](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) · [龙头股回测报告](https://www.alphapilot.tech/backtest/xekjdkann5)
+```python
+trained = train_model(
+    **research, algorithm="lightgbm", horizon=7, groups=[], factors=features
+)
+```
+
+![LightGBM 的训练与验证区间，以及按分裂增益排列的主要特征](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm-zh.png)
+
+### 3. 回测多空组合
+
+每周只交易 20 日波动率不高于币池中位数的合约。用冻结模型打分，做多其中得分最高的 20%，做空最低的 20%。
+
+```python
+factors = {"score": "predict('m_crypto')", "risk": features["risk"]}
+models = {"m_crypto": model}
+```
+
+多空两侧的目标名义金额各为账户权益的 100%（总敞口 2 倍）。每侧按波动率的倒数分配仓位，计算权重时波动率最低按 2% 计。
+
+2025 年 1 月 8 日至 2026 年 11 月 30 日，周一调仓，计入资金费和单边万三交易成本，累计收益 **55.19%**，最大回撤 **22.36%**。
+
+![周一调仓的回测收益、基准和多空敞口](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio-zh.png)
+
+**按单边 3 bp 计算，七个调仓日均盈利；成本升到 9.5 bp，周三调仓转为亏损。** 我们用这段历史比较过因子组合和仓位规则，因此这不是独立的样本外验证。
+
+按 UTC 日线的开盘日期标记调仓日，以该日收盘价成交。
+
+| 调仓日 | 年化收益 · 单边 3 bp | 年化收益 · 单边 9.5 bp |
+| :--- | ---: | ---: |
+| 周一 | 26.13% | 15.88% |
+| 周二 | 13.82% | 4.73% |
+| 周三 | 6.01% | -2.32% |
+| 周四 | 20.05% | 10.38% |
+| 周五 | 32.04% | 21.31% |
+| 周六 | 67.77% | 54.40% |
+| 周日 | 50.17% | 38.26% |
 
 ## 用 AI 研究策略，实盘交易
 
 [AlphaPilot](https://www.alphapilot.tech/zh-CN) 是基于 apilot 构建的 AI 量化交易平台。直接用自然语言描述交易想法：
 
-> 每周选出过去 30 天平均资金费率最低的 10 个币，等权做多。扣除交易成本、计入资金费后，能跑赢持有比特币吗？
+> 用 LightGBM 预测加密货币未来 7 天的收益排名，做多高分币、做空低分币。把一周七个调仓日都测一遍，扣掉交易成本和资金费后，结果还稳定吗？
 
 AI 会获取数据、编写策略、执行回测并分析结果。你可以继续追问、检验因子、训练模型，或让 AI 修改策略再跑一次。
 
 对支持实盘的策略，你可以从回测报告直接在 Hyperliquid 上启动自动交易。你也可以公开策略，或在策略广场根据实盘收益选择跟单。
 
-[访问 AlphaPilot](https://www.alphapilot.tech/zh-CN) · [接入 Claude Code、Codex 等 AI 助手](https://www.alphapilot.tech/zh-CN/agent-setup)
+也可以在 Claude Code、Codex 等 AI 助手里提问。MCP 服务地址：`https://api.alphapilot.tech/mcp`。
+
+[访问 AlphaPilot](https://www.alphapilot.tech/zh-CN) · [接入指南](https://www.alphapilot.tech/zh-CN/agent-setup) · [插件仓库](https://github.com/AlphaPilotHQ/alphapilot-plugin)
 
 ## 参与贡献
 

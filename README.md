@@ -57,61 +57,89 @@ financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 
 [Data catalog](https://www.alphapilot.tech/data) · [File index](https://data.alphapilot.tech/index.json) · [File format](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.md#data) · [Data changelog](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [Report a data issue](https://github.com/AlphaPilotHQ/apilot/issues)
 
-## Backtest a strategy
+## Crypto: build a long/short portfolio with LightGBM
 
-[Start with Bitcoin](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/quickstart.py): go long when the close is above the 50-day moving average and short otherwise. After entry, trade only when the signal changes direction.
+**Does the same model still make money if you change the rebalance day?** Start with a breakout signal, train a model to rank 7-day returns and run the same strategy on each of the seven days of the week.
 
-```python
-from typing import ClassVar
-
-from apilot import BarData, Strategy
-
-INSTRUMENT = "BTC-USD-PERP"
-
-
-class Trend(Strategy):
-    factors: ClassVar[dict[str, str]] = {"trend": "close / mean(close, 50) - 1"}
-
-    def on_data(self, bars: dict[str, BarData]) -> None:
-        target = 1.0 if bars[INSTRUMENT].get("trend") > 0 else -1.0
-        if self.get_pos(INSTRUMENT) * target <= 0:
-            self.rebalance({INSTRUMENT: target})
-```
+[Full Python example](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/crypto_ml.py) · [Strategy and backtest reference](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.md)
 
 ```bash
 git clone https://github.com/AlphaPilotHQ/apilot && cd apilot
-python examples/quickstart.py
+pip install "apilot[training]"
+python examples/crypto_ml.py
 ```
 
-[Writing strategies, factor operators and backtest assumptions](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.md)
+apilot returns data and results, not charts. The screenshots below show results from this local run rendered by AlphaPilot's web app. For interactive reports, [connect your AI agent to AlphaPilot via MCP](https://www.alphapilot.tech/agent-setup) and ask it to run the research.
 
-### Turtle trading: Bitcoin alone or the 50 most traded coins?
+### 1. Test a breakout factor
 
-From August 2020 to December 2026, the Turtle rules returned **179%** on Bitcoin alone. The same rules returned **542%** on the top 50 coins by trailing 30-day trading volume, ranked daily. The 50-coin portfolio had about 2.7 times the average exposure of the Bitcoin-only portfolio.
+Each day, select the top half of perpetual contracts by trailing 30-day average dollar volume (`all_top50pct`). From 2021 through 2024, the close relative to the previous 20-day high had a mean **Rank IC of 0.031** with returns over the next 7 days.
 
-![Turtle strategy returns and drawdowns on Bitcoin and the 50 most traded coins](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/turtle.png)
+```python
+breakout = "close / delay(max(high, 20), 1) - 1"
+(signal,) = factor_test(
+    **research, factors={"breakout": breakout}, periods=[1, 3, 7, 14], models={}
+)
+```
 
-[Notebook](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) · [Run in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) · [Bitcoin report](https://www.alphapilot.tech/backtest/x5xziurv31) · [Top 50 report](https://www.alphapilot.tech/backtest/umn7vsduer)
+![Cumulative Rank IC and quantile returns for the 20-day breakout](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)
 
-### A 26-fold return on Chinese stocks: how much was hindsight?
+### 2. Combine 11 factors with LightGBM
 
-A weekly rotation starting in 2016 turned 1 yuan into **26 yuan** on 20 consumer and tech leaders picked in 2026. With the CSI 300 constituents at each rebalance, the same rules turned 1 yuan into **1.18 yuan**.
+Trading volume can rise because there are more trades or because each trade is larger. Divide total dollar volume over the past 7 days by the number of trades. Combine this average trade size with breakout, taker buying, changes in open interest, funding rates and other signals.
 
-![Weekly rotation: 1 yuan grew to 26 on handpicked stocks and 1.18 on historical CSI 300 constituents](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/consumer_tech.png)
+Reserve the last 20% of dates for validation and early stopping. Freeze the model and wait until the final 7-day return is known before starting the backtest.
 
-[Notebook](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) · [Run in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) · [20-stock report](https://www.alphapilot.tech/backtest/xekjdkann5)
+```python
+trained = train_model(
+    **research, algorithm="lightgbm", horizon=7, groups=[], factors=features
+)
+```
+
+![LightGBM training and validation windows and leading features by split gain](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)
+
+### 3. Backtest the portfolio
+
+Each week, keep contracts at or below the median 20-day volatility. Buy the top fifth by model score and short the bottom fifth.
+
+```python
+factors = {"score": "predict('m_crypto')", "risk": features["risk"]}
+models = {"m_crypto": model}
+```
+
+Each side targets 100% of equity (2× gross exposure). Weight each side by inverse volatility, flooring daily volatility at 2% for sizing.
+
+From January 8, 2025 through November 30, 2026, the Monday portfolio returned **55.19%** with a **22.36%** maximum drawdown, including funding and 3 bps per trade.
+
+![Monday backtest, benchmark and long and short exposures](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)
+
+**At 3 bps per fill, all seven schedules made money. At 9.5 bps, the Wednesday portfolio lost money.** We also used this period to compare features and sizing rules, so it is not an untouched holdout.
+
+Rebalance days refer to the UTC opening date of each daily bar. Trades fill at its close.
+
+| Rebalance day | Annualized · 3 bps per fill | Annualized · 9.5 bps per fill |
+| :--- | ---: | ---: |
+| Mon | 26.13% | 15.88% |
+| Tue | 13.82% | 4.73% |
+| Wed | 6.01% | -2.32% |
+| Thu | 20.05% | 10.38% |
+| Fri | 32.04% | 21.31% |
+| Sat | 67.77% | 54.40% |
+| Sun | 50.17% | 38.26% |
 
 ## Research with AI and trade live
 
 [AlphaPilot](https://www.alphapilot.tech) is an AI trading platform built on apilot. Describe a strategy in plain language:
 
-> Every week, buy equal weights of the 10 coins with the lowest average funding rates over the past 30 days. After trading costs and funding payments, does this beat holding Bitcoin?
+> Use LightGBM to rank crypto returns over the next 7 days. Go long the highest scores and short the lowest. Test every weekly rebalance day. Are returns consistent after trading costs and funding?
 
 The AI loads the data, writes the strategy, runs the backtest and analyzes the results. Ask follow-up questions, test a factor, train a model or change the rules and run it again.
 
 For supported strategies, start automated trading on Hyperliquid directly from the backtest report. You can also publish your strategy or choose others to follow based on their live performance.
 
-[Try AlphaPilot](https://www.alphapilot.tech) · [Connect Claude Code, Codex or another AI agent](https://www.alphapilot.tech/agent-setup)
+You can also connect Claude Code, Codex or another agent to the MCP server at `https://api.alphapilot.tech/mcp`.
+
+[Try AlphaPilot](https://www.alphapilot.tech) · [Setup guide](https://www.alphapilot.tech/agent-setup) · [Agent plugin](https://github.com/AlphaPilotHQ/alphapilot-plugin)
 
 ## Contributing
 
