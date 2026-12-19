@@ -9,7 +9,7 @@
 Crypto, US and China stocks, delisted ones included, from research to live trading.
 
 [![PyPI](https://img.shields.io/pypi/v/apilot)](https://pypi.org/project/apilot/)
-[![Python](https://img.shields.io/pypi/pyversions/apilot)](https://pypi.org/project/apilot/)
+[![Python](https://img.shields.io/badge/Python-%E2%89%A53.12-blue)](https://pypi.org/project/apilot/)
 [![Tests](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml/badge.svg)](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml)
 [![License](https://img.shields.io/pypi/l/apilot)](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)
 
@@ -22,9 +22,22 @@ Crypto, US and China stocks, delisted ones included, from research to live tradi
   <img alt="Equal-weight S&P 500 from 2016: 15.7% a year on today's members, 10.1% on the members of each day" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-light.png">
 </picture>
 
-Backtesting today's S&P 500 from 2016 picks, in 2016, the companies that went on to win. Only the members of each day, delisted ones included, give a return someone could have earned. [`examples/survivorship_bias.py`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py) reproduces this chart's numbers in about two minutes.
+An equal-weight S&P 500 portfolio starting in 2016 returned **15.7% a year** using today's constituents. With the constituents at each rebalance, including stocks later dropped or delisted, it returned **10.1%**. Both figures exclude dividends. [Reproduce the comparison](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
 
-## Free data
+## Free financial data
+
+**No account or API key required.** Download the same data AlphaPilot uses for backtests and live trading.
+
+- **Delisted assets included.** About 9,600 delisted US stock and ETF tickers, 260 delisted Chinese stocks and 180 delisted perpetual contracts.
+- **Historical index constituents.** Look up the members of the S&P 500, Nasdaq-100, CSI 300, CSI 500 and CSI 1000 on any trading day in the dataset.
+- **Filing dates alongside reporting periods.** NVIDIA's quarter ended on April 27, 2025, but it filed its 10-Q on May 28. Filter by filing time to keep that report out of an April backtest.
+
+| Market | Approx. coverage | From | Highlights |
+| :--- | ---: | :--- | :--- |
+| US stocks and ETFs | 22,900 tickers | 2016 | Daily and hourly prices, splits, dividends, earnings, insider trades. SEC financials go back to 2009 |
+| China A-shares | 5,500 stocks | 2015 | Shanghai and Shenzhen daily prices, financials, dividends, splits, margin trading |
+| Crypto | 700 perpetuals | 2020 | Daily and hourly prices from Binance and Hyperliquid, funding, open interest, spot volume |
+| US macro | — | 2015 | Treasury yields and economic releases |
 
 ```bash
 pip install apilot
@@ -33,91 +46,72 @@ pip install apilot
 ```python
 import apilot as ap
 
-# Daily candles, split-adjusted, up to yesterday
-bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2016-01-01").df
+# NVIDIA daily prices, adjusted for splits
+bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2025-01-01").df
 
-# Every figure from NVIDIA's SEC filings, with the time it became public
-financials = ap.load_table("us", "financials", symbols=["NVDA"])
+# NVIDIA filings from 2025, with period end (end) and filing time (available)
+financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 ```
 
-No account, no key: the loaders read Parquet files from `https://data.alphapilot.tech`, the data AlphaPilot's own backtests and live runs use. Files are kept in `~/.cache/apilot` and checked with the server on every read, so a rerun only downloads what changed; `APILOT_CACHE_DIR` moves the cache, and an empty value turns it off.
+**You can also download Parquet files without apilot** and analyze them with DuckDB, Polars or R. Try [US daily prices for 2025](https://data.alphapilot.tech/kline/1d/us/2025.parquet) (unadjusted).
 
-| | From | |
-| :--- | :--- | :--- |
-| Crypto | 2020 | About 700 perpetuals from Binance and Hyperliquid, 180 of them delisted. Hourly and daily candles, funding, open interest, spot volume |
-| US stocks and ETFs | 2016 | About 22,900 tickers, 9,600 of them delisted. Daily and hourly candles, splits, dividends, earnings, insider trades, S&P 500 and Nasdaq-100 members by day. Financials from SEC filings since 2009 |
-| Mainland China stocks | 2015 | About 5,500 stocks from the Shanghai and Shenzhen exchanges, 260 of them delisted. Daily candles, splits and dividends, margin trading, CSI 300, 500 and 1000 members by day. Financials from periodic reports |
-| US macro | 2015 | Treasury yields and economic releases |
-
-Tables other than candles and funding record when each row became available, so a backtest sees only what was known at the time. Every table is listed in the [data catalog](https://www.alphapilot.tech/data).
+[Data catalog](https://www.alphapilot.tech/data) · [File index](https://data.alphapilot.tech/index.json) · [File format](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.md#data) · [Data changelog](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [Report a data issue](https://github.com/AlphaPilotHQ/apilot/issues)
 
 ## Backtest a strategy
 
-```bash
-git clone https://github.com/AlphaPilotHQ/apilot && cd apilot
-python examples/quickstart.py
-```
-
-[`examples/quickstart.py`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/quickstart.py) backtests a 50-day trend strategy on BTC over 2025. A strategy is a class:
+[Start with Bitcoin](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/quickstart.py): go long when the close is above the 50-day moving average and short otherwise. After entry, trade only when the signal changes direction.
 
 ```python
 from typing import ClassVar
 
 from apilot import BarData, Strategy
 
+INSTRUMENT = "BTC-USD-PERP"
+
 
 class Trend(Strategy):
     factors: ClassVar[dict[str, str]] = {"trend": "close / mean(close, 50) - 1"}
 
     def on_data(self, bars: dict[str, BarData]) -> None:
-        self.rebalance(
-            {iid: 0.5 if bar.get("trend") > 0 else -0.5 for iid, bar in bars.items()}
-        )
+        target = 1.0 if bars[INSTRUMENT].get("trend") > 0 else -1.0
+        if self.get_pos(INSTRUMENT) * target <= 0:
+            self.rebalance({INSTRUMENT: target})
 ```
 
-- `factors` are expressions computed over the whole history before the backtest starts; read them with `bar.get(name)` or `self.get_values(name, n, instrument_id)`. `mean`, `std`, `min` and `max` use the bars there are until the window fills: on an instrument's third bar, `mean(close, 50)` averages three. The other window functions are null until then. Rows before `start` only feed factors and `get_values`, so give a backtest the history its windows need. Operators: `delay`, `delta`, `mean`, `std`, `sum`, `min`, `max`, `product`, `quantile`, `rank_ts`, `idxmax`, `idxmin`, `decay_linear`, `slope`, `rsquare`, `resi`, `corr`, `cov`, `rsi`, `atr`, `rank_cs`, `pct_cs`, `mean_cs`, `std_cs`, `scale`, `minimum`, `maximum`, `pow`, `log`, `abs`, `sign`, `where`.
-- `on_data` receives every instrument's bar at one time; on a pool such as `sp500`, the members of that day. `rebalance` sets the whole portfolio as weights of equity (notional, negative is short); instruments left out are closed. Call it once per bar.
-- The strategy source runs from the top on every bar, so nothing stored on `self`, the class or the module survives to the next bar. Derive state from `get_values` and `get_pos`. Backtest and live trading behave the same way.
+```bash
+git clone https://github.com/AlphaPilotHQ/apilot && cd apilot
+python examples/quickstart.py
+```
 
-[`examples/turtle.ipynb`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) runs the original 1983 Turtle rules from 2020 to 2026, on Bitcoin alone and on the 50 most traded coins of each day: same rules, only the markets differ.
+[Writing strategies, factor operators and backtest assumptions](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.md)
 
-[`examples/consumer_tech.ipynb`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) rotates weekly among 20 Chinese consumer and tech leaders picked today, then runs the same rules on the CSI 300 members of each day: how much of a backtest is hindsight.
+### Turtle trading: Bitcoin alone or the 50 most traded coins?
 
-### What a backtest assumes
+From August 2020 to December 2026, the Turtle rules returned **179%** on Bitcoin alone. The same rules returned **542%** on the top 50 coins by trailing 30-day trading volume, ranked daily. The 50-coin portfolio had about 2.7 times the average exposure of the Bitcoin-only portfolio.
 
-- Orders fill at the bar's close, with no slippage. Every fill pays `friction_rate` of its notional (default `0.0003`, one side) for fees and slippage together; set it to your real cost.
-- Perpetuals pay or receive funding every bar: the bar's mean hourly `funding_rate` times the hours held. Longs pay when it is positive.
-- Gross exposure is capped at 5× equity, and each leg posts notional ÷ its leverage as margin. A leg at 1× is closed once its margin is lost. Perpetuals above 1× share one cross margin and are all closed when equity falls below maintenance (notional ÷ (2 × leverage)). Only the close is checked.
-- Trades smaller than $10 are skipped, as Hyperliquid rejects them; closing a position to zero always goes through.
-- Factors and `get_values` can look back at most 366 bars, the history live trading loads.
+![Turtle strategy returns and drawdowns on Bitcoin and the 50 most traded coins](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/turtle.png)
 
-### Bringing your own data
+[Notebook](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) · [Run in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) · [Bitcoin report](https://www.alphapilot.tech/backtest/x5xziurv31) · [Top 50 report](https://www.alphapilot.tech/backtest/umn7vsduer)
 
-A backtest reads a `Bars` table: one row per instrument per bar.
+### A 26-fold return on Chinese stocks: how much was hindsight?
 
-| Column | |
-| :--- | :--- |
-| `datetime` | Bar open time, naive UTC |
-| `instrument_id` | `BTC-USDC-PERP`, `ETH-USDC-SPOT`, `AAPL-USD-STOCK` |
-| `open`, `high`, `low`, `close`, `volume` | `close` is required |
-| `funding_rate` | Hyperliquid hourly funding rate, mean within the bar; null where there is none |
-| `binance_funding_rate` | Binance funding, sum within the bar; null where there is none |
+A weekly rotation starting in 2016 turned 1 yuan into **26 yuan** on 20 consumer and tech leaders picked in 2026. With the CSI 300 constituents at each rebalance, the same rules turned 1 yuan into **1.18 yuan**.
 
-Both funding columns must be there, even if all null. Wrap the table as `Bars(df, delisted_at={}, leverage={...})` with a leverage for every instrument (1 for spot and stocks), then build `MarketGrid(bars, instruments, interval, Strategy.factors)` and run `BacktestEngine(grid, Strategy, start=...)`, as the quickstart does.
+![Weekly rotation: 1 yuan grew to 26 on handpicked stocks and 1.18 on historical CSI 300 constituents](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/consumer_tech.png)
 
-## Reading the files
+[Notebook](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) · [Run in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) · [20-stock report](https://www.alphapilot.tech/backtest/xekjdkann5)
 
-`load_bars` adjusts stock prices for splits, not for dividends. To read the files yourself, start from [`index.json`](https://data.alphapilot.tech/index.json): it lists every file, at `https://data.alphapilot.tech/{path}/{period}.parquet`, or `{path}.parquet` for a table without periods. In the files, rows are keyed by `coin`, not `instrument_id`, and stock prices are not adjusted; the split ratios are in `splits/us` and `splits/cn`. For A shares, `splits/cn` also covers bonus shares and rights issues: a rights issue is recorded as the price adjustment ratio at the ex-rights date, not the growth in share count, because the new shares were paid for. In the time-ordered tables other than candles and funding (indices, Treasury yields, fundamentals and the like), `datetime` is when a row becomes usable, not the day it describes: that day is in `trade_date` or `end_date`.
+## Research with AI and trade live
 
-Corrections to published data are listed in the [data changelog](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) (in Chinese). If something is wrong or missing, [open an issue](https://github.com/AlphaPilotHQ/apilot/issues).
+[AlphaPilot](https://www.alphapilot.tech) is an AI trading platform built on apilot. Describe a strategy in plain language:
 
-## Run it on AlphaPilot
+> Every week, buy equal weights of the 10 coins with the lowest average funding rates over the past 30 days. After trading costs and funding payments, does this beat holding Bitcoin?
 
-[AlphaPilot](https://www.alphapilot.tech) runs this engine on this data for you:
+The AI loads the data, writes the strategy, runs the backtest and analyzes the results. Ask follow-up questions, test a factor, train a model or change the rules and run it again.
 
-- **Research with your agent.** Connect Claude Code, Codex or another agent ([setup](https://www.alphapilot.tech/agent-setup)), and it tests factors, trains models and backtests strategies in AlphaPilot's sandboxes.
-- **Go live.** Start a backtest as a live strategy on Hyperliquid from its report page; it trades with the same code.
-- **Publish.** Make a strategy public, and others can follow it with their own funds.
+For supported strategies, start automated trading on Hyperliquid directly from the backtest report. You can also publish your strategy or choose others to follow based on their live performance.
+
+[Try AlphaPilot](https://www.alphapilot.tech) · [Connect Claude Code, Codex or another AI agent](https://www.alphapilot.tech/agent-setup)
 
 ## Contributing
 
@@ -131,4 +125,4 @@ The built-in factor groups are written in apilot's own expression language after
 
 ## License
 
-[Apache-2.0](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE). Releases 0.1.x on PyPI were published under MIT.
+[Apache-2.0](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE).

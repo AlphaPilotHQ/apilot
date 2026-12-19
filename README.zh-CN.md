@@ -9,7 +9,7 @@
 加密货币、美股、A 股，含退市标的。
 
 [![PyPI](https://img.shields.io/pypi/v/apilot)](https://pypi.org/project/apilot/)
-[![Python](https://img.shields.io/pypi/pyversions/apilot)](https://pypi.org/project/apilot/)
+[![Python](https://img.shields.io/badge/Python-%E2%89%A53.12-blue)](https://pypi.org/project/apilot/)
 [![Tests](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml/badge.svg)](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml)
 [![License](https://img.shields.io/pypi/l/apilot)](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)
 
@@ -22,9 +22,22 @@
   <img alt="标普 500 等权，2016 年起：用今天的成分股年化 15.7%，用当天的成分股年化 10.1%" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-zh-light.png">
 </picture>
 
-拿今天的标普 500 从 2016 年回测，等于在 2016 年就挑中了后来胜出的公司。只有用当天的成分股、算上后来退市的，得到的才是当时真能赚到的收益。[`examples/survivorship_bias.py`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py) 大约两分钟就能复现图里的数字。
+用今天的标普 500 名单回测 2016 年以来的等权组合，年化收益是 **15.7%**。改用每次调仓时的成分股，算上后来被剔除或退市的股票，年化降到 **10.1%**。两组都不含分红。[复现这组回测](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
 
-## 免费数据
+## 免费金融数据
+
+**无需注册，无需 API Key。** AlphaPilot 用于回测和实盘的数据，你也可以免费下载。
+
+- **退市标的也能查。** 包含约 9,600 个已退市的美股和 ETF 代码、260 只退市 A 股、180 个已下架的永续合约。
+- **按历史成分选股。** 查询任意交易日的标普 500、纳斯达克 100、沪深 300、中证 500 和中证 1000 成分股。
+- **财报区分报告期和披露时间。** 英伟达的财季在 2025 年 4 月 27 日结束，季报却到 5 月 28 日才提交给 SEC。按披露时间筛选，4 月的回测就不会提前用到这份季报。
+
+| 市场 | 覆盖规模 | 数据起始 | 主要数据 |
+| :--- | ---: | :--- | :--- |
+| 美股及 ETF | 约 22,900 个代码 | 2016 | 日线、小时线、拆股、分红、业绩公告、内部人交易，SEC 财报可追溯至 2009 年 |
+| A 股 | 约 5,500 只 | 2015 | 沪深日线、财报、分红送转、融资融券 |
+| 加密货币 | 约 700 个永续合约 | 2020 | Binance、Hyperliquid 行情（日线、小时线）、资金费率、持仓量、现货成交量 |
+| 美国宏观 | — | 2015 | 国债收益率、经济指标 |
 
 ```bash
 pip install apilot
@@ -33,91 +46,72 @@ pip install apilot
 ```python
 import apilot as ap
 
-# 日线，按拆股调整，读到昨天
-bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2016-01-01").df
+# 英伟达日线，已按拆股调整
+bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2025-01-01").df
 
-# 英伟达 SEC 申报文件里的每个数字，带公开的时间
-financials = ap.load_table("us", "financials", symbols=["NVDA"])
+# 英伟达 2025 年提交的 SEC 财报，含报告期末（end）和披露时间（available）
+financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 ```
 
-不用注册，不用 key：加载函数直接从 `https://data.alphapilot.tech` 读 Parquet 文件，和 AlphaPilot 自己的回测、实盘用的是同一份数据。读过的文件存在 `~/.cache/apilot`，每次读都和服务器核对一遍，再跑只下载变了的；`APILOT_CACHE_DIR` 换位置，设成空就不存。
+**不用 apilot 也能直接下载 Parquet 文件**，用 DuckDB、Polars 或 R 分析。例如：[2025 年美股日线](https://data.alphapilot.tech/kline/1d/us/2025.parquet)（未复权）。
 
-| | 起始 | |
-| :--- | :--- | :--- |
-| 加密货币 | 2020 | Binance、Hyperliquid 约 700 个永续合约，其中约 180 个已退市。小时线和日线、资金费、未平仓量、现货成交量 |
-| 美股和 ETF | 2016 | 约 22,900 个代码，其中约 9,600 个已退市。日线和小时线、拆股、分红、业绩公告、内部人交易、按天的标普 500 和纳斯达克 100 成分。财报从 2009 年起取自 SEC 申报文件 |
-| A 股 | 2015 | 沪深两所约 5,500 只股票，其中约 260 只已退市。日线、送转和分红、融资融券、按天的沪深 300、中证 500、中证 1000 成分。财报取自定期报告 |
-| 美国宏观 | 2015 | 国债收益率和经济数据 |
+[数据目录](https://www.alphapilot.tech/zh-CN/data) · [文件索引](https://data.alphapilot.tech/index.json) · [文件格式](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md#data) · [数据更新记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [反馈数据问题](https://github.com/AlphaPilotHQ/apilot/issues)
 
-K 线、资金费之外的表都记着每一行是什么时候可以拿到的，回测只看得到当时已经知道的东西。全部的表列在[数据目录](https://www.alphapilot.tech/zh-CN/data)里。
+## 策略回测
 
-## 回测策略
-
-```bash
-git clone https://github.com/AlphaPilotHQ/apilot && cd apilot
-python examples/quickstart.py
-```
-
-[`examples/quickstart.py`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/quickstart.py) 回测一个 BTC 50 日均线趋势策略在 2025 年的表现。策略写成一个类：
+[第一个策略](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/quickstart.py)：BTC 收盘价高于 50 日均线时做多，否则做空。建仓后只在方向改变时交易。
 
 ```python
 from typing import ClassVar
 
 from apilot import BarData, Strategy
 
+INSTRUMENT = "BTC-USD-PERP"
+
 
 class Trend(Strategy):
     factors: ClassVar[dict[str, str]] = {"trend": "close / mean(close, 50) - 1"}
 
     def on_data(self, bars: dict[str, BarData]) -> None:
-        self.rebalance(
-            {iid: 0.5 if bar.get("trend") > 0 else -0.5 for iid, bar in bars.items()}
-        )
+        target = 1.0 if bars[INSTRUMENT].get("trend") > 0 else -1.0
+        if self.get_pos(INSTRUMENT) * target <= 0:
+            self.rebalance({INSTRUMENT: target})
 ```
 
-- `factors` 是因子表达式，回测开始前在整段历史上算好，用 `bar.get(name)` 或 `self.get_values(name, n, instrument_id)` 读取。窗口还没填满时，`mean`、`std`、`min`、`max` 用已有的几根算：标的的第三根 bar 上，`mean(close, 50)` 是三根的均值；其余窗口函数在填满之前为空。`start` 之前的行只用来算因子和 `get_values`，回测要在前面留够窗口需要的历史。可用算子：`delay`、`delta`、`mean`、`std`、`sum`、`min`、`max`、`product`、`quantile`、`rank_ts`、`idxmax`、`idxmin`、`decay_linear`、`slope`、`rsquare`、`resi`、`corr`、`cov`、`rsi`、`atr`、`rank_cs`、`pct_cs`、`mean_cs`、`std_cs`、`scale`、`minimum`、`maximum`、`pow`、`log`、`abs`、`sign`、`where`。
-- `on_data` 一次收到同一时刻全部标的的 bar；用 `sp500` 这类池子时，是当天的成分股。`rebalance` 用占权益的权重声明整个组合（按名义额，负数做空），没写进去的标的会被平掉。每根 bar 只调用一次。
-- 每根 bar 都把策略源码从头执行一遍，存在 `self`、类或模块上的值带不到下一根 bar。跨 bar 的状态从 `get_values` 和 `get_pos` 推出来。回测和实盘的行为一致。
+```bash
+git clone https://github.com/AlphaPilotHQ/apilot && cd apilot
+python examples/quickstart.py
+```
 
-[`examples/turtle.ipynb`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) 用 1983 年海龟交易法的原版规则，从 2020 年跑到 2026 年，一次只做 BTC，一次做每天成交额最大的 50 个币：规则一样，只换市场。
+[策略写法、因子算子与回测规则](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md)
 
-[`examples/consumer_tech.ipynb`](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) 在今天挑出的 20 只消费、科技龙头里每周轮动，再把同一套规则用在每天的沪深 300 成分股上：看一个回测里有多少是事后挑出来的。
+### 海龟交易法则：只做 BTC，还是交易 50 个币？
 
-### 回测的假设
+2020 年 8 月至 2026 年 12 月，只做 BTC 的累计收益为 **179%**。每天按过去 30 天成交额选出前 50 个币，沿用同一套规则，累计收益为 **542%**。后者的平均敞口约为前者的 2.7 倍。
 
-- 按 bar 的收盘价成交，不单独模拟滑点。每笔成交按名义额扣 `friction_rate`（默认 `0.0003`，单边），手续费和滑点都算在里面，请按你的真实成本设置。
-- 永续合约每根 bar 结算资金费：bar 内每小时 `funding_rate` 的均值乘以持有的小时数。费率为正时多头付钱。
-- 总仓位不超过权益的 5 倍，每条腿押的保证金是名义额 ÷ 杠杆。1 倍杠杆的腿亏完自己的保证金就平仓。杠杆大于 1 的永续合约共用一份全仓保证金，权益低于维持保证金（名义额 ÷ (2 × 杠杆)）时全部平仓。只看收盘价。
-- 不到 10 美元的调仓会跳过，因为 Hyperliquid 会拒单；平仓到零不受此限。
-- 因子和 `get_values` 最多回看 366 根 bar，和实盘加载的历史一样长。
+![海龟策略在 BTC 和成交额前 50 个币上的净值与回撤](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/turtle.png)
 
-### 接自己的数据
+[源码](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) · [在 Colab 运行](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb) · [BTC 回测报告](https://www.alphapilot.tech/backtest/x5xziurv31) · [前 50 币种回测报告](https://www.alphapilot.tech/backtest/umn7vsduer)
 
-回测读一张 `Bars` 表，每个标的每根 bar 一行。
+### A 股轮动：1 元变 26 元，有多少靠的是事后选股？
 
-| 列 | |
-| :--- | :--- |
-| `datetime` | bar 的开始时间，不带时区的 UTC |
-| `instrument_id` | `BTC-USDC-PERP`、`ETH-USDC-SPOT`、`AAPL-USD-STOCK` |
-| `open`、`high`、`low`、`close`、`volume` | `close` 必填 |
-| `funding_rate` | Hyperliquid 每小时资金费率在 bar 内的均值，没有就留空 |
-| `binance_funding_rate` | Binance 资金费在 bar 内的合计，没有就留空 |
+用 2026 年挑出的 20 只消费和科技龙头股，从 2016 年起每周轮动，1 元变成了 **26 元**。换成每个调仓日的沪深 300 成分股，同样的规则让 1 元变成了 **1.18 元**。
 
-两个资金费列都要有，可以全空。用 `Bars(df, delisted_at={}, leverage={...})` 包起来，每个标的都要给杠杆（现货和股票填 1），再建 `MarketGrid(bars, instruments, interval, Strategy.factors)`，运行 `BacktestEngine(grid, Strategy, start=...)`，写法见快速开始的示例。
+![周轮动策略期末净值：事后挑选的龙头股为 26，历史沪深 300 成分股为 1.18](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/consumer_tech.png)
 
-## 直接读文件
+[源码](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) · [在 Colab 运行](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb) · [龙头股回测报告](https://www.alphapilot.tech/backtest/xekjdkann5)
 
-`load_bars` 读出的股票价格按拆股、送转调整过，没按分红调整。要自己读文件，从 [`index.json`](https://data.alphapilot.tech/index.json) 开始：它列出了每个文件，地址是 `https://data.alphapilot.tech/{path}/{period}.parquet`，不分期的表是 `{path}.parquet`。文件里每行按 `coin` 标，不是 `instrument_id`；股票价格未复权，拆股、送转比例在 `splits/us`、`splits/cn` 里。A 股的配股也记在 `splits/cn`：记的是除权日价格的复权比例，不是股数的倍数，因为配到的股是股东另外掏钱买的。K 线、资金费之外按时间排的表（指数、国债、财报指标等），`datetime` 是这一行从什么时候起可以用，不是它说的那一天：说的是哪一天看 `trade_date`、`end_date`。
+## 用 AI 研究策略，实盘交易
 
-已发布的数据有更正时，记在[数据改动记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md)里。数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
+[AlphaPilot](https://www.alphapilot.tech/zh-CN) 是基于 apilot 构建的 AI 量化交易平台。直接用自然语言描述交易想法：
 
-## 在 AlphaPilot 上运行
+> 每周选出过去 30 天平均资金费率最低的 10 个币，等权做多。扣除交易成本、计入资金费后，能跑赢持有比特币吗？
 
-[AlphaPilot](https://www.alphapilot.tech) 用这套引擎和这份数据替你跑：
+AI 会获取数据、编写策略、执行回测并分析结果。你可以继续追问、检验因子、训练模型，或让 AI 修改策略再跑一次。
 
-- **让你的 agent 做研究。** 把 Claude Code、Codex 等 agent 接上 AlphaPilot（[接入](https://www.alphapilot.tech/zh-CN/agent-setup)），它就能在 AlphaPilot 的沙箱里检验因子、训练模型、回测策略。
-- **开实盘。** 在回测报告页把它作为策略在 Hyperliquid 上开实盘，跑的是同一份代码。
-- **公开。** 把策略公开，别人可以用自己的资金跟单。
+对支持实盘的策略，你可以从回测报告直接在 Hyperliquid 上启动自动交易。你也可以公开策略，或在策略广场根据实盘收益选择跟单。
+
+[访问 AlphaPilot](https://www.alphapilot.tech/zh-CN) · [接入 Claude Code、Codex 等 AI 助手](https://www.alphapilot.tech/zh-CN/agent-setup)
 
 ## 参与贡献
 
@@ -131,4 +125,4 @@ class Trend(Strategy):
 
 ## 许可证
 
-[Apache-2.0](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)。PyPI 上的 0.1.x 版本以 MIT 发布。
+[Apache-2.0](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)。
