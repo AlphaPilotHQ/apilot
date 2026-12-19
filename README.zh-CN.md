@@ -119,6 +119,11 @@ models = {"m_crypto": model}
 
 [查看完整回测报告 ↗](https://www.alphapilot.tech/zh-CN/backtest/9c173n3bv3)
 
+## 更多示例
+
+- **[加密货币海龟交易](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)）：经典 1983 规则在 2020–2026 年单做比特币（+179%）与做成交额前 50 币（+542%）的对比。
+- **[A 股消费科技轮动](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)）：2016–2026 年，在事后选出的 20 只龙头上跑出 26 倍，换成每天真实的沪深 300 成分股只有 1.18 倍。
+
 ## 用 AI 研究策略，实盘交易
 
 [AlphaPilot](https://www.alphapilot.tech/zh-CN) 是基于 apilot 构建的 AI 量化交易平台。直接用自然语言描述交易想法：

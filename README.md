@@ -119,6 +119,11 @@ From January 8, 2025 through November 30, 2026, the Monday portfolio returned **
 
 [View the full backtest report ↗](https://www.alphapilot.tech/backtest/9c173n3bv3)
 
+## More examples
+
+- **[Turtle trading on crypto](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)) — The 1983 rules from 2020 to 2026 on Bitcoin alone (+179%) versus the 50 most traded coins (+542%).
+- **[China consumer & tech rotation](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)) — From 2016 to 2026, 26× on 20 hindsight-picked leaders versus 1.18× on the daily CSI 300 constituents.
+
 ## Research with AI and trade live
 
 [AlphaPilot](https://www.alphapilot.tech) is an AI trading platform built on apilot. Describe a strategy in plain language:
