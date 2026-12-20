@@ -1,0 +1,38 @@
+# 美股申报里的错误
+
+每一类怎么查、收录标准见[总览](../../SOURCE_ERRORS.zh-CN.md)。数取自 SEC 的结构化数据（XBRL、Form 4），也就是程序会读到的值；网页版报告上怎么印的没有核对。
+
+## 股数的单位
+
+| 公司 | 申报 | 填的 | 应该是 |
+|---|---|---|---|
+| 麦当劳 MCD | [10-K 2024-02-22](https://www.sec.gov/Archives/edgar/data/63908/0000063908-24-000072-index.htm) | 2023 年加权平均股数 727.9 | 7.279 亿股。从这份起到 2026-11 的 12 份都少乘一百万；2022 年的数[上一年报的是](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000063908/us-gaap/WeightedAverageNumberOfSharesOutstandingBasic.json>) 736,500,000，这份成了 736.5 |
+| 淡水河谷 VALE | [20-F 2026-03-27](https://www.sec.gov/Archives/edgar/data/917851/0001292814-26-001844-index.htm) | 2025 年加权平均股数 4,268,775 | 42.69 亿股，同一份申报的期末股数是 4,268,780,153。2018 年起的 15 份[都按千股填](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000917851/ifrs-full/WeightedAverageShares.json>) |
+| 拼多多 PDD | [20-F 2025-04-28](https://www.sec.gov/Archives/edgar/data/1737806/0001410578-25-000951-index.htm) | 2024 年加权平均股数 5,536,049 | 55.36 亿股，[下一年报的是](<https://data.sec.gov/api/xbrl/companyconcept/CIK0001737806/us-gaap/WeightedAverageNumberOfSharesOutstandingBasic.json>) 5,536,049,000 |
+| Affiliated Managers AMG | [10-Q 2010-08-09](https://www.sec.gov/Archives/edgar/data/1004434/0001047469-10-007257-index.htm)、[10-Q 2010-11-09](https://www.sec.gov/Archives/edgar/data/1004434/0001047469-10-009488-index.htm) | 二季度加权平均股数 44,610,506,000，三季度 51,154,863,000 | 4,461 万、5,115 万股，多乘了一千；[下一年报的是](<https://data.sec.gov/api/xbrl/companyconcept/CIK0001004434/us-gaap/WeightedAverageNumberOfSharesOutstandingBasic.json>) 44,600,000、51,200,000 |
+| Rave Restaurant RAVE | [10-Q 2015-05-13](https://www.sec.gov/Archives/edgar/data/718332/0001010549-15-000172-index.htm) | 季度加权平均股数 10,086 | 1,008.6 万股，[下一年报的是](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000718332/us-gaap/WeightedAverageNumberOfSharesOutstandingBasic.json>) 10,086,000。2011-11 到 2018-11 有 14 份这样 |
+| Amtech Systems ASYS | [10-Q 2025-05-12](https://www.sec.gov/Archives/edgar/data/720500/0000950170-25-069135-index.htm) | 半年加权平均股数 14,284 | 1,428.4 万股，[下一年报的是](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000720500/us-gaap/WeightedAverageNumberOfSharesOutstandingBasic.json>) 14,284,000 |
+| Amtech Systems ASYS | [10-Q 2011-08-09](https://www.sec.gov/Archives/edgar/data/720500/0000720500-11-000003-index.htm)、[10-Q 2012-02-09](https://www.sec.gov/Archives/edgar/data/720500/0000720500-12-000007-index.htm) | 封面流通股数 9,579,561,000、9,478,757,000 | 958 万、948 万股，多乘了一千；[前后几份](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000720500/dei/EntityCommonStockSharesOutstanding.json>)是 9,431,393、9,479,007 |
+| Stratus Properties STRS | [10-Q 2011-08-15](https://www.sec.gov/Archives/edgar/data/885508/0000885508-11-000006-index.htm)、[10-Q 2011-11-14](https://www.sec.gov/Archives/edgar/data/885508/0000885508-11-000010-index.htm) | 封面流通股数 7,494,086,000、7,446,586,000 | 749 万、745 万股，多乘了一千；[下一份](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000885508/dei/EntityCommonStockSharesOutstanding.json>)是 8,093,167 |
+| Regency Centers REG | [10-Q 2011-05-12](https://www.sec.gov/Archives/edgar/data/910606/0000910606-11-000006-index.htm) | 封面流通股数 81,867,549,000 | 8,187 万股，多乘了一千；[上一份](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000910606/dei/EntityCommonStockSharesOutstanding.json>)是 81,888,361 |
+
+## Form 4：价格栏填了总额
+
+2016 年以来的内部人交易里，这样查出 174 份申报、50 家公司，其中 InnSuites（IHT）一家 66 份、Castellum（CTM）29 份。金额大的几份：
+
+| 公司 | 申报 | 填的 | 每股价格应该是 |
+|---|---|---|---|
+| AMD | [2017-08-04](https://www.sec.gov/Archives/edgar/data/2488/0000947871-17-000614-index.htm) | Mubadala 卖出 4,000 万股，价格 525,600,000 | 13.14（当天收盘 13.12）。照填的算，成交额 2.1 亿亿美元 |
+| 美高梅 MGM | [2016-09-01](https://www.sec.gov/Archives/edgar/data/789570/0000899243-16-028330-index.htm) | Tracinda 卖出 400 万股，价格 100,000,000 | 25.00（收盘 24.65） |
+| BrightSpring BTSG | [2024-09-13](https://www.sec.gov/Archives/edgar/data/1865782/0000950170-24-106535-index.htm) | Walgreen 卖出 11,619,998 股，价格 129,330,577.74 | 11.13（收盘 13.52） |
+| Theravance TBPH | [2016-03-15](https://www.sec.gov/Archives/edgar/data/1583107/0000903423-16-000925-index.htm) | 葛兰素史克买入 1,301,015 股，价格 23,027,965.50 | 17.70（收盘 17.69） |
+| Houlihan Lokey HLI | [2018-05-18](https://www.sec.gov/Archives/edgar/data/1302215/0000950103-18-006309-index.htm) | ORIX 卖出 110,665 股，价格 5,415,514 | 48.94（收盘 48.86） |
+| 家乐氏 K | [2017-12-13](https://www.sec.gov/Archives/edgar/data/55067/0001209191-17-065458-index.htm) | 家乐氏基金会卖出 50,000 股，价格 3,303,340 | 66.07（收盘 65.83） |
+
+## 没有填错、但机器容易读错的
+
+| 来源 | 情况 |
+|---|---|
+| SEC 的 companyfacts、companyconcept 接口 | 收得不全：到 2026-12-20，花旗 2026 年的三份 10-Q、索尼、本田、必和必拓 2026 年的 20-F 都查不到，台积电 2026 年的 20-F 只有封面。要读申报自己的 XBRL 文件 |
+| 同上 | 个别期间的起始日和申报里的不一样：[夏威夷电力 2013 年三季度 10-Q](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000354707/us-gaap/EarningsPerShareBasic.json>)（0000354707-13-000053）前三季度的起始日，接口给 2012-12-30，申报里是 2013-01-01 |
+| 交易所的测试代码 | `ZXZZT`、`CBX`、`CBO`、`IGZ`，还有 2018 年 4 月以前的 `IBO`，在行情里有价格和成交量，但不是公司，价格是随意填的。按成交额选股会选进去 |
