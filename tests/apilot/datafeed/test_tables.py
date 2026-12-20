@@ -21,6 +21,13 @@ def _parquet(**columns: list) -> bytes:
 def objects(monkeypatch) -> dict[str, bytes]:
     objects = {
         "profile/us.parquet": _parquet(symbol=["AAPL", "MSFT"], sector=["T", "T"]),
+        "earnings/us.parquet": _parquet(
+            date=[datetime(2025, 1, 30).date(), datetime(2025, 4, 30).date()],
+            symbol=["AAPL", "MSFT"],
+            eps=[2.40, 3.10],
+            eps_consensus=[2.36, 3.05],
+            analysts=[30, 28],
+        ),
         "financials/cn/2023.parquet": _parquet(
             symbol=["600519.SS", "000001.SZ"], value=[1.0, 2.0]
         ),
@@ -78,6 +85,23 @@ def test_single_file_table_filters_symbols_and_reports_a_missing_table(objects):
         tables.load_table("cn", "shares")
     with pytest.raises(ValueError, match="not split by year"):
         tables.load_table("us", "profile", years=[2024])
+
+
+def test_earnings_get_an_available_time_after_the_announcement_date(objects):
+    """财报日历只有日期：盘后才公布的财报不能当天用，可用时刻取次日 00:00 UTC。"""
+    rows = tables.load_earnings("us", symbols=["AAPL"])
+    assert rows.columns == ["date", "symbol", "eps", "eps_consensus", "analysts", "available"]
+    assert rows.row(0, named=True)["available"] == datetime(2025, 1, 31)
+    assert rows.height == 1
+
+    # 上游补了 available 列就用上游的，不再往后推一天
+    objects["earnings/us.parquet"] = _parquet(
+        date=[datetime(2025, 1, 30).date()],
+        symbol=["AAPL"],
+        available=[datetime(2025, 1, 30, 21, 30)],
+    )
+    rows = tables.load_earnings("us")
+    assert rows.row(0, named=True)["available"] == datetime(2025, 1, 30, 21, 30)
 
 
 def test_financials_are_read_by_ticker_through_the_cik_mapping(objects):

@@ -51,6 +51,9 @@ bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2025-01-01").df
 
 # NVIDIA filings from 2025, with period end (end) and filing time (available)
 financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
+
+# NVIDIA earnings dates, with the time each result becomes usable (available)
+earnings = ap.load_earnings("us", symbols=["NVDA"])
 ```
 
 **You can also download Parquet files without apilot** and analyze them with DuckDB, Polars or R. Try [US daily prices for 2025](https://data.alphapilot.tech/kline/1d/us/2025.parquet) (unadjusted).

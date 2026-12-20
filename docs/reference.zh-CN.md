@@ -51,4 +51,6 @@
 
 **时间。** 指数、国债、基本面等扩展数据的 `datetime` 表示该行何时可用，`trade_date` 或 `end_date` 表示所属日期。读取美股财报原表 `financials/us` 时，用 `available` 筛选当时已经披露的数据，不能只看报告期末 `end`。
 
+**财报日历。** 美股财报日历原表 `earnings/us` 只有公布日期 `date`，没有公布时刻，也没有盘前盘后。按 `date <= as_of` 在当天筛选，会在盘中看到当天盘后才公布的数字。改用 `ap.load_earnings("us")`：它保留 `date`，另加 `available`，即公布日次日的 00:00 UTC，与 `events/1d/us` 开始使用新 `eps_surprise` 的时刻一致。筛选时用 `available`，不要用 `date`。
+
 **本地缓存。** 文件默认保存在 `~/.cache/apilot`。再次读取时会向服务器核对，只下载有变化的文件。设置 `APILOT_CACHE_DIR` 可更改目录，设为空字符串可关闭缓存。

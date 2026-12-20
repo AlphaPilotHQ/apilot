@@ -82,3 +82,27 @@ def load_table(
         return rows
     labels = names.select("symbol", "cik").unique()
     return labels.join(rows.drop("symbol", strict=False), on="cik")
+
+
+def load_earnings(
+    market: str,
+    *,
+    symbols: Iterable[str] | None = None,
+) -> pl.DataFrame:
+    """读财报日历，并把只有日期的 ``date`` 换算成可以使用的时刻 ``available``。
+
+    ``earnings/us`` 只记财报公布的日期，没有公布时刻，也没有盘前盘后。直接按 ``date``
+    在当天筛选，会在盘中提前看到当天盘后才公布的数字，产生前视。这里按保守口径往后推
+    一天：公布日次日的 00:00 UTC，与 ``events/1d/us`` 里 ``eps_surprise`` 状态变化的
+    时刻一致。按 ``available <= as_of`` 筛选不会前视；盘前公布的财报会晚一天才能用，
+    但不会出错的早用。上游哪天补了 ``available`` 列，就直接返回，不再重复换算。
+
+    Args:
+        market: 市场，目前是 ``us``。
+        symbols: 只要这些代码的行；默认全部。
+    """
+    rows = load_table(market, "earnings", symbols=symbols)
+    if "available" in rows.columns:
+        return rows
+    available = pl.col("date").cast(pl.Datetime("us")) + pl.duration(days=1)
+    return rows.with_columns(available.alias("available"))

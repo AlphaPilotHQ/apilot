@@ -51,6 +51,9 @@ bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2025-01-01").df
 
 # 英伟达 2025 年提交的 SEC 财报，含报告期末（end）和披露时间（available）
 financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
+
+# 英伟达的财报公布日，以及结果何时可用（available，公布次日 00:00 UTC）
+earnings = ap.load_earnings("us", symbols=["NVDA"])
 ```
 
 **不用 apilot 也能直接下载 Parquet 文件**，用 DuckDB、Polars 或 R 分析。例如：[2025 年美股日线](https://data.alphapilot.tech/kline/1d/us/2025.parquet)（未复权）。

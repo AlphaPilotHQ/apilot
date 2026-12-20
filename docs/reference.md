@@ -49,4 +49,6 @@ The [file index](https://data.alphapilot.tech/index.json) lists paths and partit
 
 **Time.** For indices, Treasury yields, fundamentals and other supplemental series, `datetime` marks when a row becomes usable. The observation date is in `trade_date` or `end_date`. In the raw US financials table (`financials/us`), filter by filing time (`available`), not just the reporting period end (`end`).
 
+**Earnings calendar.** The raw US earnings table (`earnings/us`) has only the announcement date (`date`), without the time of day or whether the report came before or after the open. Filtering by `date <= as_of` therefore sees an after-close report during that day's session. Use `ap.load_earnings("us")`: it keeps `date` and adds `available`, the next day at 00:00 UTC, which is when `events/1d/us` starts using the new `eps_surprise`. Filter by `available`, not `date`.
+
 **Local cache.** Files are cached in `~/.cache/apilot`. Each read checks with the server and downloads only changed files. Set `APILOT_CACHE_DIR` to move the cache or set it to an empty string to disable caching.
