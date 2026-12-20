@@ -4,6 +4,11 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
+## 2026-12-20
+
+- **美股分红 `dividends/us`、事件 `events/1d/us`**：删掉交易所测试代码 `CBO-201907` 的行，分红 5 行（2016-02 至 2016-06），事件里由它们算出的 10 行。12-17 从日线、小时线里删测试代码时漏了这两张表（[#5](https://github.com/AlphaPilotHQ/apilot/issues/5)）。
+  - 重新下载：不需要。日线里已经没有这个代码，回测、因子和动态池都用不到它。
+
 ## 2026-12-19
 
 - **A 股报表 `financials/cn`**：2014 年以来的定期报告、业绩预告和快报用新的读法全部重读了一遍（[#31](https://github.com/AlphaPilotHQ/apilot/issues/31)、[#12](https://github.com/AlphaPilotHQ/apilot/issues/12)）。按同一家公司、同一期、同一科目最后的值算，改了 4,311 个（761 家），补了 14,089 个（2,101 家），删了 57 个。
