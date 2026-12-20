@@ -13,7 +13,7 @@ Crypto, US and China stocks, delisted ones included, from research to live tradi
 [![Tests](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml/badge.svg)](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml)
 [![License](https://img.shields.io/pypi/l/apilot)](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)
 
-[Website](https://www.alphapilot.tech) · [Data catalog](https://www.alphapilot.tech/data) · [中文](https://github.com/AlphaPilotHQ/apilot/blob/main/README.zh-CN.md)
+[Backtest with AI](https://www.alphapilot.tech?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Data catalog](https://www.alphapilot.tech/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [MCP setup](https://www.alphapilot.tech/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [中文](https://github.com/AlphaPilotHQ/apilot/blob/main/README.zh-CN.md)
 
 </div>
 
@@ -55,7 +55,7 @@ financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 
 **You can also download Parquet files without apilot** and analyze them with DuckDB, Polars or R. Try [US daily prices for 2025](https://data.alphapilot.tech/kline/1d/us/2025.parquet) (unadjusted).
 
-[Data catalog](https://www.alphapilot.tech/data) · [File index](https://data.alphapilot.tech/index.json) · [File format](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.md#data) · [Data changelog](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [Report a data issue](https://github.com/AlphaPilotHQ/apilot/issues)
+[Data catalog](https://www.alphapilot.tech/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [File index](https://data.alphapilot.tech/index.json) · [File format](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.md#data) · [Data changelog](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [Report a data issue](https://github.com/AlphaPilotHQ/apilot/issues)
 
 ## Crypto: build a long/short portfolio with LightGBM
 
@@ -69,7 +69,7 @@ pip install "apilot[training]"
 python examples/crypto_ml.py
 ```
 
-apilot does not include charts. Click any screenshot to explore the interactive report on AlphaPilot, or [connect your AI agent via MCP](https://www.alphapilot.tech/agent-setup) to run your own research.
+apilot does not include charts. Click any screenshot to explore the interactive report on AlphaPilot, or [connect your AI agent via MCP](https://www.alphapilot.tech/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) to run your own research.
 
 ### 1. Test a breakout factor
 
@@ -82,9 +82,9 @@ breakout = "close / delay(max(high, 20), 1) - 1"
 )
 ```
 
-[![Breakout Rank IC, quantile returns and long-short NAV after costs](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/factor/1ahruptlzi)
+[![Breakout Rank IC, quantile returns and long-short NAV after costs](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/factor/1ahruptlzi?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
-[View the full factor report ↗](https://www.alphapilot.tech/factor/1ahruptlzi)
+[View the full factor report ↗](https://www.alphapilot.tech/factor/1ahruptlzi?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
 ### 2. Combine 11 factors with LightGBM
 
@@ -98,9 +98,9 @@ trained = train_model(
 )
 ```
 
-[![LightGBM training window, importance of all 11 features and validation Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/factor/1c454ofyzt)
+[![LightGBM training window, importance of all 11 features and validation Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/factor/1c454ofyzt?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
-[View the full model training report ↗](https://www.alphapilot.tech/factor/1c454ofyzt)
+[View the full model training report ↗](https://www.alphapilot.tech/factor/1c454ofyzt?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
 ### 3. Backtest the portfolio
 
@@ -115,9 +115,9 @@ Each side targets 100% of equity (2× gross exposure). Weight each side by inver
 
 From January 8, 2025 through November 30, 2026, the Monday portfolio returned **55.19%** with a **22.36%** maximum drawdown, including funding and 3 bps per trade.
 
-[![Monday backtest with returns, exposure, monthly returns and trades](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/backtest/9c173n3bv3)
+[![Monday backtest with returns, exposure, monthly returns and trades](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/backtest/9c173n3bv3?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
-[View the full backtest report ↗](https://www.alphapilot.tech/backtest/9c173n3bv3)
+[View the full backtest report ↗](https://www.alphapilot.tech/backtest/9c173n3bv3?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
 ## More examples
 
@@ -126,7 +126,7 @@ From January 8, 2025 through November 30, 2026, the Monday portfolio returned **
 
 ## Research with AI and trade live
 
-[AlphaPilot](https://www.alphapilot.tech) is an AI trading platform built on apilot. Describe a strategy in plain language:
+[AlphaPilot](https://www.alphapilot.tech?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) is an AI trading platform built on apilot. Describe a strategy in plain language:
 
 > Use LightGBM to rank crypto returns over the next 7 days. Go long the highest scores and short the lowest. Test every weekly rebalance day. Are returns consistent after trading costs and funding?
 
@@ -136,7 +136,7 @@ For supported strategies, start automated trading on Hyperliquid directly from t
 
 You can also connect Claude Code, Codex or another agent to the MCP server at `https://api.alphapilot.tech/mcp`.
 
-[Try AlphaPilot](https://www.alphapilot.tech) · [Setup guide](https://www.alphapilot.tech/agent-setup) · [Agent plugin](https://github.com/AlphaPilotHQ/alphapilot-plugin)
+[Try AlphaPilot](https://www.alphapilot.tech?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Setup guide](https://www.alphapilot.tech/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Agent plugin](https://github.com/AlphaPilotHQ/alphapilot-plugin)
 
 ## Contributing
 

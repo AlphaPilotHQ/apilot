@@ -13,7 +13,7 @@
 [![Tests](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml/badge.svg)](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml)
 [![License](https://img.shields.io/pypi/l/apilot)](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)
 
-[官网](https://www.alphapilot.tech) · [数据目录](https://www.alphapilot.tech/zh-CN/data) · [English](https://github.com/AlphaPilotHQ/apilot/blob/main/README.md)
+[AI 回测](https://www.alphapilot.tech/zh-CN?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [数据目录](https://www.alphapilot.tech/zh-CN/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [MCP 接入](https://www.alphapilot.tech/zh-CN/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [English](https://github.com/AlphaPilotHQ/apilot/blob/main/README.md)
 
 </div>
 
@@ -55,7 +55,7 @@ financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 
 **不用 apilot 也能直接下载 Parquet 文件**，用 DuckDB、Polars 或 R 分析。例如：[2025 年美股日线](https://data.alphapilot.tech/kline/1d/us/2025.parquet)（未复权）。
 
-[数据目录](https://www.alphapilot.tech/zh-CN/data) · [文件索引](https://data.alphapilot.tech/index.json) · [文件格式](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md#data) · [数据更新记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [A 股公告原文里的错误](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/cn-filing-errors.zh-CN.md) · [反馈数据问题](https://github.com/AlphaPilotHQ/apilot/issues)
+[数据目录](https://www.alphapilot.tech/zh-CN/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [文件索引](https://data.alphapilot.tech/index.json) · [文件格式](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md#data) · [数据更新记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [A 股公告原文里的错误](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/cn-filing-errors.zh-CN.md) · [反馈数据问题](https://github.com/AlphaPilotHQ/apilot/issues)
 
 ## 加密货币多因子选币：用 LightGBM 构建多空组合
 
@@ -69,7 +69,7 @@ pip install "apilot[training]"
 python examples/crypto_ml.py
 ```
 
-apilot 不内置图表。点击下方截图可在 AlphaPilot 查看交互式报告，也可以[通过 MCP 连接 AlphaPilot](https://www.alphapilot.tech/zh-CN/agent-setup)，让 AI 助手帮你检验策略。
+apilot 不内置图表。点击下方截图可在 AlphaPilot 查看交互式报告，也可以[通过 MCP 连接 AlphaPilot](https://www.alphapilot.tech/zh-CN/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)，让 AI 助手帮你检验策略。
 
 ### 1. 检验突破因子
 
@@ -82,9 +82,9 @@ breakout = "close / delay(max(high, 20), 1) - 1"
 )
 ```
 
-[![突破因子的 Rank IC、分组收益和扣费后多空净值](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/zh-CN/factor/1ahruptlzi)
+[![突破因子的 Rank IC、分组收益和扣费后多空净值](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/zh-CN/factor/1ahruptlzi?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
-[查看完整因子检验报告 ↗](https://www.alphapilot.tech/zh-CN/factor/1ahruptlzi)
+[查看完整因子检验报告 ↗](https://www.alphapilot.tech/zh-CN/factor/1ahruptlzi?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
 ### 2. 用 LightGBM 合成 11 个因子
 
@@ -98,9 +98,9 @@ trained = train_model(
 )
 ```
 
-[![LightGBM 训练区间、11 个特征的重要性和验证集 Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/zh-CN/factor/1c454ofyzt)
+[![LightGBM 训练区间、11 个特征的重要性和验证集 Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/zh-CN/factor/1c454ofyzt?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
-[查看完整模型训练报告 ↗](https://www.alphapilot.tech/zh-CN/factor/1c454ofyzt)
+[查看完整模型训练报告 ↗](https://www.alphapilot.tech/zh-CN/factor/1c454ofyzt?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
 ### 3. 回测多空组合
 
@@ -115,9 +115,9 @@ models = {"m_crypto": model}
 
 2025 年 1 月 8 日至 2026 年 11 月 30 日，周一调仓，计入资金费和单边万三交易成本，累计收益 **55.19%**，最大回撤 **22.36%**。
 
-[![周一调仓的收益曲线、多空敞口、月度收益和成交记录](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/zh-CN/backtest/9c173n3bv3)
+[![周一调仓的收益曲线、多空敞口、月度收益和成交记录](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/zh-CN/backtest/9c173n3bv3?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
-[查看完整回测报告 ↗](https://www.alphapilot.tech/zh-CN/backtest/9c173n3bv3)
+[查看完整回测报告 ↗](https://www.alphapilot.tech/zh-CN/backtest/9c173n3bv3?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
 ## 更多示例
 
@@ -126,7 +126,7 @@ models = {"m_crypto": model}
 
 ## 用 AI 研究策略，实盘交易
 
-[AlphaPilot](https://www.alphapilot.tech/zh-CN) 是基于 apilot 构建的 AI 量化交易平台。直接用自然语言描述交易想法：
+[AlphaPilot](https://www.alphapilot.tech/zh-CN?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) 是基于 apilot 构建的 AI 量化交易平台。直接用自然语言描述交易想法：
 
 > 用 LightGBM 预测加密货币未来 7 天的收益排名，做多高分币、做空低分币。把一周七个调仓日都测一遍，扣掉交易成本和资金费后，结果还稳定吗？
 
@@ -136,7 +136,7 @@ AI 会获取数据、编写策略、执行回测并分析结果。你可以继�
 
 也可以在 Claude Code、Codex 等 AI 助手里提问。MCP 服务地址：`https://api.alphapilot.tech/mcp`。
 
-[访问 AlphaPilot](https://www.alphapilot.tech/zh-CN) · [接入指南](https://www.alphapilot.tech/zh-CN/agent-setup) · [插件仓库](https://github.com/AlphaPilotHQ/alphapilot-plugin)
+[访问 AlphaPilot](https://www.alphapilot.tech/zh-CN?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [接入指南](https://www.alphapilot.tech/zh-CN/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [插件仓库](https://github.com/AlphaPilotHQ/alphapilot-plugin)
 
 ## 参与贡献
 
