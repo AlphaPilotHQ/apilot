@@ -33,6 +33,6 @@
 
 - 只收原文里看得见的错误。「应该是」的依据是同一份文件里别处写对的数、公司别的文件里同一期的数，或者能算出来的数；推断的注明了「推断」「反推」。
 - 公司后来有没有更正，查到的写了，没有逐个查。
-- 我们自己程序读错的不在这里，见 [issue](https://github.com/AlphaPilotHQ/apilot/issues) 和[数据改动记录](DATA_CHANGELOG.md)。
+- 我们自己程序读错的不在这里，见[已知缺口](DATA_KNOWN_ISSUES.zh-CN.md)、[issue](https://github.com/AlphaPilotHQ/apilot/issues) 和[数据改动记录](DATA_CHANGELOG.md)。
 
 发现新的，或者这里写错了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。

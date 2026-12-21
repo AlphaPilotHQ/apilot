@@ -1,0 +1,72 @@
+# 数据的已知缺口和口径
+
+下载数据前先看一眼：哪里缺、影响多大、怎么绕开，哪些数和常见数据商的算法不一样。数量是 2026 年 12 月查的，之后可能有小变化。
+
+- 影响小、暂时不打算修的，记在这里。
+- 影响大、但现在没有数据源或能力修的，issue 开着，标了[暂不处理](https://github.com/AlphaPilotHQ/apilot/issues?q=is%3Aopen+label%3A%E6%9A%82%E4%B8%8D%E5%A4%84%E7%90%86)。
+- 其他还没修的见 [issue](https://github.com/AlphaPilotHQ/apilot/issues)，已经改过的见[数据改动记录](DATA_CHANGELOG.md)，公司原文就印错的见[源头数据里的错误](SOURCE_ERRORS.zh-CN.md)。
+
+## 美股缺口
+
+**缺 16 只当过指数成分的股票**（`kline/1d/us`、`kline/1h/us`，[#4](https://github.com/AlphaPilotHQ/apilot/issues/4)）
+`YHOO`、`TSO`、`BHI`、`ESV`、`BCR`、`BXLT`、`FTR`、`GAS`、`HAR`、`SBNY`、`SNI`、`TWC`、`TYC`、`LMCA`、`LMCK`、`QVCA`。`index_members/us` 里有它们，`sp500`、`nasdaq100` 池里取不到，回测会漏掉 `SBNY` 2023 年的暴跌。对整个池影响很小：标普 500 每日等权，2016-01 至 2026-12-15 累计 +185.2%，补上以后是 +184.6%。
+
+**几家改名、换证券编号（CUSIP）的公司历史断成几段**（`kline/1d/us`、`kline/1h/us`，[#16](https://github.com/AlphaPilotHQ/apilot/issues/16)）
+断开那天，前一段在回测里按退市处理，后一段像新上市，动量、均线要重新攒够天数。要连续的历史，自己把这几段接起来：
+
+| 公司 | 几段 | 接的时候 |
+|---|---|---|
+| CBS → ViacomCBS → Paramount Global | `CBS` 至 2019-12-04，`VIAC` 至 2022-02-16，`PARA-202508` 至 2025-08-06 | 首尾相接 |
+| Pain Therapeutics → Cassava → Filana | `PTIE` 至 2017-05-09，之后 `FLNA` | 2017-05 的合股不在 `splits/us` |
+| Rayliant 新兴市场 ETF | `RAYE` 至 2025-12-19，之后 `RWEM` | 2025-12-19 两个代码都有 |
+| BURU | `BURU-202607` 至 2026-07-17，2026-09-14 起 `BURU` | 停牌期间 40 合 1，不在 `splits/us` |
+
+**分拆前的成交量偏大，个别拆股比例有小误差**（`splits/us`，[#18](https://github.com/AlphaPilotHQ/apilot/issues/18)）
+`load_bars` 遇到子公司分拆，价格和成交量一起按比例调，分拆前的成交量因此偏大：116 次，中位数 1.16 倍，最大 8.5 倍（AIV 2020-12）。成交额不受影响，算流动性用成交额更稳。分拆改过日子的，比例差几个百分点（SOAR 2025-12-29 记 1.146，应为 1.203）；个别情况会漏记，完整清单在 issue 里。
+
+**成交量的零星小缺口**（`kline/1d/us`，[#19](https://github.com/AlphaPilotHQ/apilot/issues/19)）
+价格没错。周日晚上的夜盘不算进任何一天；拆合股、换 CUSIP 前一天的盘后量，以及不活跃的权证、SPAC 的零星成交，有少量偏差。停牌一周以上、复牌当天就下市的股票，缺最后一根日线。
+
+**影响较大、暂时修不了的**
+- 财报日历 `earnings/us`：还在交易的公司里，Nasdaq 没有的约两成财报缺了，多是小公司和外国公司；公司改代码前的财报留在旧代码下。`events/1d/us` 的 `eps_surprise` 跟着缺（[#20](https://github.com/AlphaPilotHQ/apilot/issues/20)）。
+- 外国公司基本面 `fundamentals/1d/us`、`metrics_ttm/us`：市值前 1000 里约 173 家，92 家只有年报；107 家在 2026-12-10 之前没有股数，算不出历史市值。别把它们和美国公司一起按估值排名（[#21](https://github.com/AlphaPilotHQ/apilot/issues/21)）。
+
+## A 股缺口
+
+**约 308 期报表没读出净利润**（`financials/cn`，[#22](https://github.com/AlphaPilotHQ/apilot/issues/22)）
+约占全部的 0.16%，多是扫描件和特殊版面，包括中国人保、洛阳钼业、北京银行的 2025 年报。营收、利润、估值会沿用上一期或为空，直到下一期报表出来。
+
+## 和常见数据商不一样的地方
+
+**`financials/cn`：每个数都有版本**（[#34](https://github.com/AlphaPilotHQ/apilot/issues/34)、[#37](https://github.com/AlphaPilotHQ/apilot/issues/37)）
+- 下一年的报告会重印上年的数。和之前不一样的记一个新版本，一样的不记，所以晚出的版本常常只有几个科目。要某天能看到的数：先留 `announced` 早于那天的行，再按 `symbol`、`item`、`start`、`end` 各取最新的一行，不要按整份公告取。
+- 利润表、现金流量表的数是年初到期末的累计，不是单季。
+- `net_income` 是归母净利润，`revenue` 是营业总收入，`stockholders_equity` 是归母股东权益。
+
+**`splits/cn`：不含破产重整的转增**（[#29](https://github.com/AlphaPilotHQ/apilot/issues/29)、[#37](https://github.com/AlphaPilotHQ/apilot/issues/37)）
+重整转增的股票大多给了债权人和投资人，原股东基本分不到，按拆股调整会把真实亏损抹掉，所以不收。2015 年以来约 49 次，除权日价格会跳空 20%–60%，和行情软件的复权价不同；动量、波动率因子会受影响。这张表没有公告日，不能用来判断方案哪天公布。
+
+**`kline/1d/cn`：深市成交量含盘后定价交易，沪市不含**（[#30](https://github.com/AlphaPilotHQ/apilot/issues/30)）
+2026-12-07 至 12-18，深市约一成的股票日因此偏大 0.1% 以上，0.2% 偏大 1% 以上，个别日子超过一倍。比较两市的成交量、换手率时要留意。
+
+**`margin/1d/cn`：空值有含义**（[#36](https://github.com/AlphaPilotHQ/apilot/issues/36)）
+三列全空，表示这只股票从这天起不在融资融券名单里（420 行）。只有 `short_balance` 为空，是没有收盘价可以乘（1,691 行）。都不要当成 0。
+
+**`index_members/*`：`end` 那天已经不是成分**（[#37](https://github.com/AlphaPilotHQ/apilot/issues/37)）
+某天的成分是 `start` ≤ 那天，并且 `end` 为空或晚于那天。
+
+**美股的历史股数都按后来的拆股折算过**（[#42](https://github.com/AlphaPilotHQ/apilot/issues/42)）
+英伟达 2014-05-22 记 223.6 亿股，是当时申报的 40 倍，因为后来拆了两次股。算历史市值要乘 `load_bars` 调整过的价格；乘原始日线的收盘价会错几十倍。
+- `fundamentals/1d/us` 的 `shares_out` 折算到今天，可以直接乘。
+- 原表 `shares/us` 的 `shares` 只折算到同一行 `counted` 那天，那天之后又拆过股的，要自己再乘拆股比例。
+
+**`earnings/us`：只有日期，没有盘前盘后**（[#43](https://github.com/AlphaPilotHQ/apilot/issues/43)）
+很多公司盘后才公布。用这张原表，从 `date` 的下一天起才算看得到，不然会用到未来数据。`events/1d/us` 的 `eps_surprise` 已经这样处理。
+
+**`events/1d/us`：`datetime` 可以晚于 `synced_until`**（[#38](https://github.com/AlphaPilotHQ/apilot/issues/38)）
+`datetime` 是这一行从什么时候起可以用，已经知道的除息等事件会提前写进来。取某一刻的状态，按 `datetime` 截，不要按 `synced_until` 截。
+
+**`share_classes/us`：照申报原样记，很多行没有代码**（[#41](https://github.com/AlphaPilotHQ/apilot/issues/41)）
+`symbol` 为空，是那份申报没给这个类别标代码（约 71%）；`class` 是申报里的原名。`shares` 和 `eps` 都空的行只说明这个代码属于哪个类别，多是优先股、债券。
+
+发现新的，或者这里写错了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
