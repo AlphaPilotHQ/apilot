@@ -27,9 +27,16 @@
 **成交量的零星小缺口**（`kline/1d/us`，[#19](https://github.com/AlphaPilotHQ/apilot/issues/19)）
 价格没错。周日晚上的夜盘不算进任何一天；拆合股、换 CUSIP 前一天的盘后量，以及不活跃的权证、SPAC 的零星成交，有少量偏差。停牌一周以上、复牌当天就下市的股票，缺最后一根日线。
 
+**少数小公司的历史股数差了上千倍**（`shares/us`、`fundamentals/1d/us` 的 `shares_out`，[#39](https://github.com/AlphaPilotHQ/apilot/issues/39)）
+参照股数里有少数不可能的值：超过 300 亿股的有 209 行、59 个代码，`shares_out` 跟着错的有 220 行，多是小公司、SPAC、优先股和权证。其中 208 行来自 2026-12-10 之前的第三方数据源，多数是单位错了，也有外国公司的普通股股数配上了存托股份的价格（Enel Américas `ENIA` 的 6 行，一份存托股份是 50 股）；1 行是之后的（权证 `SVREW`，1,080 亿股）。算市值前先去掉超过 300 亿股的行。这些行都不在成交额前 1000 的股票里；前 1000 里 `shares_out` 比自己前后一年的水平差 50 倍以上的只有 5 个代码、94 个股日。`shares/us` 里 `shares` 为空的 322 行是有意留的，表示从那时起没有可用的股数。
+
+**优先股、债券、权证的市值和估值不能用**（`fundamentals/1d/us`、`metrics_ttm/us`）
+这两张表按公司接到代码上，一家公司的优先股、债券、权证拿到的也是普通股的股数，乘上它们自己的价格，市值和估值就没有意义：美国银行的优先股 `BAC-PL` 市值算出 7.79 万亿美元，排在苹果前面，普通股 `BAC` 是 3,213 亿美元。`metrics_ttm/us` 约 7,000 个代码里，优先股、债券约 600 个，权证另有几百个；市值超过 1,000 亿美元的 185 个代码里，27 个是这样来的。按市值、估值排序前先去掉它们：代码以 `-P` 加一个字母结尾的（`BAC-PL`），或 `profile/us` 的 `companyName` 里写着 Preferred、Preference、Notes、Debenture、Warrant、Corporate Units 的。这样能去掉上面那 27 个，但按名字筛不干净：写得不规范的还会剩下，名字里带这些词的普通股也会被去掉（`PFBC` 是 Preferred Bank）。营收、利润沿用所属公司的。
+
 **影响较大、暂时修不了的**
 - 财报日历 `earnings/us`：还在交易的公司里，Nasdaq 没有的约两成财报缺了，多是小公司和外国公司；公司改代码前的财报留在旧代码下。`events/1d/us` 的 `eps_surprise` 跟着缺（[#20](https://github.com/AlphaPilotHQ/apilot/issues/20)）。
 - 外国公司基本面 `fundamentals/1d/us`、`metrics_ttm/us`：市值前 1000 里约 173 家，92 家只有年报；107 家在 2026-12-10 之前没有股数，算不出历史市值。别把它们和美国公司一起按估值排名（[#21](https://github.com/AlphaPilotHQ/apilot/issues/21)）。
+- 退市公司的基本面 `fundamentals/1d/us`：代码和公司的对应表 `ciks/us` 漏了一批后来退市或被收购的公司，它们没有营收、利润这些基本面数据。标普 500 的成分里，有日线、对不上公司的：2016 年年中 31 家，2018 年 27 家，2020 年 11 家，2021 年 4 家，2023–2025 年各 1 家，2026 年没有。用基本面选股的历史回测选不到它们，结果有幸存者偏差，2021 年以前明显、越早越明显；只用价格的回测不受这个缺口影响（[#44](https://github.com/AlphaPilotHQ/apilot/issues/44)）。
 
 ## A 股缺口
 
