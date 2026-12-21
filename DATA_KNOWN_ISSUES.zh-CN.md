@@ -3,7 +3,7 @@
 下载数据前先看一眼：哪里缺、影响多大、怎么绕开，哪些数和常见数据商的算法不一样。数量是 2026 年 12 月查的，之后可能有小变化。
 
 - 影响小、暂时不打算修的，记在这里。
-- 影响大、但现在没有数据源或能力修的，issue 开着，标了[暂不处理](https://github.com/AlphaPilotHQ/apilot/issues?q=is%3Aopen+label%3A%E6%9A%82%E4%B8%8D%E5%A4%84%E7%90%86)。
+- 影响大、但现在没有数据源或能力修的，issue 开着，标了 [on hold](https://github.com/AlphaPilotHQ/apilot/issues?q=is%3Aopen+label%3A%22on+hold%22)（暂不处理）。
 - 其他还没修的见 [issue](https://github.com/AlphaPilotHQ/apilot/issues)，已经改过的见[数据改动记录](DATA_CHANGELOG.md)，公司原文就印错的见[源头数据里的错误](SOURCE_ERRORS.zh-CN.md)。
 
 ## 美股缺口
