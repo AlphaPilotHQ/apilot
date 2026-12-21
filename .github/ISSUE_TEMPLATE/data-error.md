@@ -1,12 +1,12 @@
 ---
-name: 数据或引擎问题
-about: 反馈数据错漏、口径问题或回测引擎 Bug
+name: 数据错误
+about: 已有的数据错了、缺了，或口径有问题
 title: ""
-labels: bug
+labels: data error
 assignees: ""
 ---
 
-**数据 / 范围**：<!-- 例如：dividends/cn、kline/1d/us、BacktestEngine -->
+**数据**：<!-- 例如：dividends/cn、kline/1d/us -->
 
 **现象**：<!-- 具体代码、日期、表里的值与实际值（可附公告或来源链接） -->
 
