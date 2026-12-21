@@ -53,6 +53,23 @@ bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2025-01-01").df
 financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 ```
 
+`load_bars` takes an instrument id: symbol, quote currency and type.
+
+| Market | Instrument id |
+| :--- | :--- |
+| US stocks and ETFs | `NVDA-USD-STOCK` |
+| China A-shares | `600519.SH-CNY-STOCK` (Shanghai), `000858.SZ-CNY-STOCK` (Shenzhen) |
+| Crypto perpetuals | `BTC-USD-PERP` |
+
+`load_table` takes the symbol alone, such as `NVDA` or `600519.SH`. To find a stock's symbol by company name (Chinese names for A-shares):
+
+```python
+import polars as pl
+
+stocks = ap.load_table("us", "profile")  # "cn" for A-shares
+stocks.filter(pl.col("companyName").str.contains("NVIDIA"))
+```
+
 **You can also download Parquet files without apilot** and analyze them with DuckDB, Polars or R. Try [US daily prices for 2025](https://data.alphapilot.tech/kline/1d/us/2025.parquet) (unadjusted).
 
 [Data catalog](https://www.alphapilot.tech/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [File index](https://data.alphapilot.tech/index.json) · [File format](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.md#data) · [Known data gaps (Chinese)](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_KNOWN_ISSUES.zh-CN.md) · [Data changelog](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [Report a data issue](https://github.com/AlphaPilotHQ/apilot/issues)

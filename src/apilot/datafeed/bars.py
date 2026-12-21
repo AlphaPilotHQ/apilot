@@ -547,7 +547,7 @@ def _pick_source(
     if not covering:
         raise ValueError(
             f"no series covers instrument {instrument!r}; "
-            "use the ids returned by resolve_instruments"
+            "ids look like NVDA-USD-STOCK, 600519.SH-CNY-STOCK, BTC-USD-PERP"
         )
     step = interval.step
     usable = [s for s in covering if not step % s.interval.step]

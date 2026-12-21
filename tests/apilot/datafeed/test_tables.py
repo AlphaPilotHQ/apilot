@@ -22,9 +22,9 @@ def objects(monkeypatch) -> dict[str, bytes]:
     objects = {
         "profile/us.parquet": _parquet(symbol=["AAPL", "MSFT"], sector=["T", "T"]),
         "financials/cn/2023.parquet": _parquet(
-            symbol=["600519.SS", "000001.SZ"], value=[1.0, 2.0]
+            symbol=["600519.SH", "000001.SZ"], value=[1.0, 2.0]
         ),
-        "financials/cn/2024.parquet": _parquet(symbol=["600519.SS"], value=[3.0]),
+        "financials/cn/2024.parquet": _parquet(symbol=["600519.SH"], value=[3.0]),
     }
 
     def get_bytes(key: str) -> bytes:
@@ -41,8 +41,8 @@ def objects(monkeypatch) -> dict[str, bytes]:
 def test_yearly_files_are_joined_and_years_without_a_file_are_skipped(objects):
     """报表底层表一年一个文件：默认读到明年，还没有公告的年份没有文件，不能因此读不出来。
     A 股的按代码存，没有代码对应表。"""
-    rows = tables.load_table("cn", "financials", symbols=["600519.SS"])
-    assert rows.rows() == [("600519.SS", 1.0), ("600519.SS", 3.0)]
+    rows = tables.load_table("cn", "financials", symbols=["600519.SH"])
+    assert rows.rows() == [("600519.SH", 1.0), ("600519.SH", 3.0)]
     assert tables.load_table("cn", "financials", years=[2023]).height == 2
     with pytest.raises(FileNotFoundError, match="financials"):
         tables.load_table("cn", "financials", years=[2010])

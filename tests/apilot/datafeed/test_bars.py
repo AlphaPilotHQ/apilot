@@ -942,7 +942,7 @@ def test_live_runs_trade_the_xyz_perp_of_a_us_stock() -> None:
     with pytest.raises(LookupError, match="MSFT-USD-STOCK"):
         bars.to_hyperliquid(["MSFT-USD-STOCK"], index)
     with pytest.raises(LookupError, match="600519"):
-        bars.to_hyperliquid(["600519.SS-CNY-STOCK"], index)
+        bars.to_hyperliquid(["600519.SH-CNY-STOCK"], index)
 
 
 def _parquet(df: pl.DataFrame) -> bytes:
@@ -999,7 +999,7 @@ def test_stock_bars_are_split_adjusted_and_skip_non_trading_days(monkeypatch):
         )
         for name, quote, coins in (
             ("us", "USD", ("AAA", "BBB", "CCC")),
-            ("cn", "CNY", ("600519.SS",)),
+            ("cn", "CNY", ("600519.SH",)),
         )
     }
     monkeypatch.setattr(store, "load_index", lambda reader: index)
@@ -1022,7 +1022,7 @@ def test_stock_bars_are_split_adjusted_and_skip_non_trading_days(monkeypatch):
 
     with pytest.raises(ValueError, match="different calendars"):
         load_bars(
-            ["AAA-USD-STOCK", "600519.SS-CNY-STOCK"],
+            ["AAA-USD-STOCK", "600519.SH-CNY-STOCK"],
             Interval.DAILY,
             start=days[0],
             end_exclusive=days[-1],

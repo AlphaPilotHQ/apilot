@@ -292,15 +292,15 @@ def test_index_pool_follows_the_members_of_each_day(monkeypatch):
         store.MarketSpec(InstrumentKind.STOCK, "CNY"),
         Interval.DAILY,
         "year",
-        coins=dict.fromkeys(("KEPT.SS", "SWAP.SS", "NEW.SZ", "OTHER.SZ"), listed),
+        coins=dict.fromkeys(("KEPT.SH", "SWAP.SH", "NEW.SZ", "OTHER.SZ"), listed),
     )
     june, july = date(2026, 6, 15), date(2026, 7, 1)
     table = io.BytesIO()
     pl.DataFrame(
         [
-            ("csi300", "KEPT.SS", date(2015, 1, 5), None),
-            ("csi300", "SWAP.SS", date(2015, 1, 5), june),
-            ("csi300", "SWAP.SS", july, None),
+            ("csi300", "KEPT.SH", date(2015, 1, 5), None),
+            ("csi300", "SWAP.SH", date(2015, 1, 5), june),
+            ("csi300", "SWAP.SH", july, None),
             ("csi300", "NEW.SZ", june, None),
             ("csi300", "NOBARS.SZ", june, None),
             ("csi500", "OTHER.SZ", date(2015, 1, 5), None),

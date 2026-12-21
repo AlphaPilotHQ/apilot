@@ -53,6 +53,23 @@ bars = ap.load_bars("NVDA-USD-STOCK", "1d", start="2025-01-01").df
 financials = ap.load_table("us", "financials", symbols=["NVDA"], years=[2025])
 ```
 
+`load_bars` 用标的 ID，写法是「代码-计价货币-类型」。
+
+| 市场 | 标的 ID |
+| :--- | :--- |
+| 美股及 ETF | `NVDA-USD-STOCK` |
+| A 股 | `600519.SH-CNY-STOCK`（沪市）、`000858.SZ-CNY-STOCK`（深市） |
+| 加密永续合约 | `BTC-USD-PERP` |
+
+`load_table` 只写代码，如 `NVDA`、`600519.SH`。不知道股票代码时，按公司名查：
+
+```python
+import polars as pl
+
+stocks = ap.load_table("cn", "profile")  # 美股用 "us"，公司名是英文
+stocks.filter(pl.col("companyName").str.contains("茅台"))
+```
+
 **不用 apilot 也能直接下载 Parquet 文件**，用 DuckDB、Polars 或 R 分析。例如：[2025 年美股日线](https://data.alphapilot.tech/kline/1d/us/2025.parquet)（未复权）。
 
 [数据目录](https://www.alphapilot.tech/zh-CN/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [文件索引](https://data.alphapilot.tech/index.json) · [文件格式](https://github.com/AlphaPilotHQ/apilot/blob/main/docs/reference.zh-CN.md#data) · [已知缺口和口径](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_KNOWN_ISSUES.zh-CN.md) · [数据更新记录](https://github.com/AlphaPilotHQ/apilot/blob/main/DATA_CHANGELOG.md) · [源头数据里的错误](https://github.com/AlphaPilotHQ/apilot/blob/main/SOURCE_ERRORS.zh-CN.md) · [反馈数据问题](https://github.com/AlphaPilotHQ/apilot/issues)
