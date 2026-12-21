@@ -246,7 +246,7 @@ def decide(
     tradable = grid.bars_at(slot)
     weights = run_bar(strategy, grid, slot, tradable, positions)
     if weights is None and idle_weights:
-        # 创建者的仓位随盈亏漂移，名义可以超过总仓位上限；跟单者新开的仓缩回上限
+        # 创建者的仓位随盈亏漂移，名义可以超过总仓位上限；跟投者新开的仓缩回上限
         weights = {s: w for s, w in idle_weights.items() if s in tradable}
         gross = sum(map(abs, weights.values()))
         if gross > MAX_LEVERAGE:

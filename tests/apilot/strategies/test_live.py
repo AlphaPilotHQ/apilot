@@ -296,14 +296,14 @@ class TestDecide:
             strategy_class,
             n=1,
             equity=1_000.0,
-            # 已退池的腿即使让创建者总仓位超过上限，也不占跟单者的额度。
+            # 已退池的腿即使让创建者总仓位超过上限，也不占跟投者的额度。
             idle_weights={SYM: 0.5, "GONE-USDT-PERP": 5.75},
         )
 
         assert result["pos_data"] == expected
 
     def test_idle_weights_above_the_gross_cap_scale_down(self):
-        """创建者 5 倍多头亏了以后名义是净值的 6 倍多；空仓的跟单者照搬时缩回 5 倍。
+        """创建者 5 倍多头亏了以后名义是净值的 6 倍多；空仓的跟投者照搬时缩回 5 倍。
 
         这条路不经过 rebalance 的校验：杠杆 20 的币保证金绰绰有余，曾按 6.4 倍开满。
         """
