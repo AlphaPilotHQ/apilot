@@ -38,6 +38,8 @@
 
 两个资金费列都要有，可以全空。把[标普 500 等权回测](../examples/survivorship_bias.py)中的 `load_backtest_bars(...)` 换成 `Bars(df, delisted_at={}, leverage=leverage)`。`leverage` 是从标的 ID 到杠杆倍数的字典，现货和股票填 1。
 
+[用 Hyperliquid 的 BTC 行情回测海龟策略](https://github.com/0xArchiveIO/examples/blob/main/alphapilot-turtle/backtest.ipynb)。示例从公开的 Parquet 数据中选取分钟线齐全的小时，合成小时线后传给 `Bars`，无需 API 密钥。
+
 <a name="data"></a>
 
 ## 数据文件

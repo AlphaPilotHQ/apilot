@@ -38,6 +38,8 @@ A backtest reads a `Bars` table: one row per instrument per bar.
 
 Both funding columns must be there, even if all null. Wrap the table in `Bars(df, delisted_at={}, leverage=leverage)`, where `leverage` maps each instrument ID to its leverage (1 for spot and stocks). Use these bars instead of `load_backtest_bars(...)` in the [S&P 500 example](../examples/survivorship_bias.py).
 
+[Backtest Turtle with Hyperliquid BTC candles](https://github.com/0xArchiveIO/examples/blob/main/alphapilot-turtle/backtest.ipynb) from a public Parquet sample. The notebook builds hourly bars from complete minutes and uses `Bars` without an API key.
+
 ## Data
 
 The [file index](https://data.alphapilot.tech/index.json) lists paths and partitions under `series` and `tables`. Download files by path:
