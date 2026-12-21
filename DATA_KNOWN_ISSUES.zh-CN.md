@@ -40,7 +40,7 @@
 - 财报日历 `earnings/us`：还在交易的公司里，Nasdaq 没有的约两成财报缺了，多是小公司和外国公司；公司改代码前的财报留在旧代码下。`events/1d/us` 的 `eps_surprise` 跟着缺（[#20](https://github.com/AlphaPilotHQ/apilot/issues/20)）。
 - 外国公司基本面 `fundamentals/1d/us`、`metrics_ttm/us`：市值前 1000 里约 173 家，92 家只有年报；107 家在 2026-12-10 之前没有股数，算不出历史市值。别把它们和美国公司一起按估值排名（[#21](https://github.com/AlphaPilotHQ/apilot/issues/21)）。
 - 外国公司的分红 `dividends/us`：成交额前 1000 里的 131 只外国公司，约三成记的是扣掉预提税后的金额，比公司公布的低 15%–30%（台积电 `TSM` 低 21%、阿斯麦 `ASML` 低 15%），其余是税前的；2016–2019 年还缺一到两成。外国公司的股息率不可靠，别把它们和美国公司一起按股息率排名（[#17](https://github.com/AlphaPilotHQ/apilot/issues/17)）。
-- 退市公司的基本面 `fundamentals/1d/us`：代码和公司的对应表 `ciks/us` 漏了一批后来退市或被收购的公司，它们没有营收、利润这些基本面数据。标普 500 的成分里，有日线、对不上公司的：2016 年年中 31 家，2018 年 27 家，2020 年 11 家，2021 年 4 家，2023–2025 年各 1 家，2026 年没有。用基本面选股的历史回测选不到它们，结果有幸存者偏差，2021 年以前明显、越早越明显；只用价格的回测不受这个缺口影响（[#44](https://github.com/AlphaPilotHQ/apilot/issues/44)）。
+- 退市公司的基本面 `fundamentals/1d/us`：2026-12-21 补了 580 个退市、被收购公司的代码（见[数据改动记录](DATA_CHANGELOG.md)），还没补完。每年成交额前 1000 的股票里，年中看不到总资产的：2016 年 96 家，2017 年 79 家，2018 年 33 家，2019 年起每年不到 20 家；其中一部分是上市当年还没出第一份报表的新股，这不算缺。还缺的主要是：外国公司 2018 年以前的报表（[#21](https://github.com/AlphaPilotHQ/apilot/issues/21)）；不向 SEC 交报表的银行，如 First Republic（`FRC`）；福克斯（`FOX`、`FOXA`）2019-03 以前、雅虎改名后的 `AABA`、`SW` 2024 年以前（原 WestRock）；另有约 2,600 个代码在对应表 `ciks/us` 里还没有公司，多是小公司，也有权证和优先股，进过成交额前 1000 的有 22 个。这次新补的公司没有内部人交易，`events/1d/us` 的 `insider_buy_90d`、`insider_sell_90d` 对它们为空。用基本面选股的历史回测仍有幸存者偏差，2018 年以前明显；只用价格的回测不受这个缺口影响（[#44](https://github.com/AlphaPilotHQ/apilot/issues/44)）。
 
 ## A 股缺口
 
