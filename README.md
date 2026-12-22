@@ -13,7 +13,7 @@ Crypto, US and China stocks, delisted ones included, from research to live tradi
 [![Tests](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml/badge.svg)](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml)
 [![License](https://img.shields.io/pypi/l/apilot)](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)
 
-[Backtest with AI](https://www.alphapilot.tech?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Data catalog](https://www.alphapilot.tech/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [MCP setup](https://www.alphapilot.tech/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [中文](https://github.com/AlphaPilotHQ/apilot/blob/main/README.zh-CN.md)
+[Backtest with AI](https://www.alphapilot.tech?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Data catalog](https://www.alphapilot.tech/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [MCP setup](https://www.alphapilot.tech/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Discord](https://discord.gg/KwRxDesjgH) · [中文](https://github.com/AlphaPilotHQ/apilot/blob/main/README.zh-CN.md)
 
 </div>
 
@@ -155,9 +155,9 @@ You can also connect Claude Code, Codex or another agent to the MCP server at `h
 
 [Try AlphaPilot](https://www.alphapilot.tech?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Setup guide](https://www.alphapilot.tech/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Agent plugin](https://github.com/AlphaPilotHQ/alphapilot-plugin)
 
-## Contributing
+## Community and contributing
 
-See [CONTRIBUTING.md](https://github.com/AlphaPilotHQ/apilot/blob/main/CONTRIBUTING.md).
+Ask questions and discuss strategies on [Discord](https://discord.gg/KwRxDesjgH). Report data errors and bugs in [GitHub issues](https://github.com/AlphaPilotHQ/apilot/issues). To contribute code, see [CONTRIBUTING.md](https://github.com/AlphaPilotHQ/apilot/blob/main/CONTRIBUTING.md).
 
 ## Credits
 

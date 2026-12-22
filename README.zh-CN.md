@@ -13,7 +13,7 @@
 [![Tests](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml/badge.svg)](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml)
 [![License](https://img.shields.io/pypi/l/apilot)](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)
 
-[AI 回测](https://www.alphapilot.tech/zh-CN?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [数据目录](https://www.alphapilot.tech/zh-CN/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [MCP 接入](https://www.alphapilot.tech/zh-CN/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [English](https://github.com/AlphaPilotHQ/apilot/blob/main/README.md)
+[AI 回测](https://www.alphapilot.tech/zh-CN?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [数据目录](https://www.alphapilot.tech/zh-CN/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [MCP 接入](https://www.alphapilot.tech/zh-CN/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [Discord](https://discord.gg/KwRxDesjgH) · [English](https://github.com/AlphaPilotHQ/apilot/blob/main/README.md)
 
 </div>
 
@@ -155,9 +155,9 @@ AI 会获取数据、编写策略、执行回测并分析结果。你可以继�
 
 [访问 AlphaPilot](https://www.alphapilot.tech/zh-CN?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [接入指南](https://www.alphapilot.tech/zh-CN/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [插件仓库](https://github.com/AlphaPilotHQ/alphapilot-plugin)
 
-## 参与贡献
+## 交流与贡献
 
-见 [CONTRIBUTING.md](https://github.com/AlphaPilotHQ/apilot/blob/main/CONTRIBUTING.md)。
+提问、聊策略来 [Discord](https://discord.gg/KwRxDesjgH)，有中文频道。数据错误和 bug 请提 [issue](https://github.com/AlphaPilotHQ/apilot/issues)，方便跟踪。贡献代码见 [CONTRIBUTING.md](https://github.com/AlphaPilotHQ/apilot/blob/main/CONTRIBUTING.md)。
 
 ## 致谢
 
