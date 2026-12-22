@@ -715,11 +715,9 @@ def _actions(name: str, venue: str, coins: Mapping[str, str]) -> pl.DataFrame:
     )
 
 
-def _with_ratio(
-    rows: pl.DataFrame, venue: str, coins: Mapping[str, str], *, same_day: bool
-) -> pl.DataFrame:
-    """接上 ``ratio``：``_day`` 之后（``same_day`` 时含当天）各次拆股合计，1 股变成多少股。"""
-    splits = _actions("splits", venue, coins).select(
+def _splits(venue: str, coins: Mapping[str, str]) -> pl.DataFrame:
+    """这些股票的每次拆股：``ratio`` 是从这次起各次合计，1 股变成多少股。"""
+    return _actions("splits", venue, coins).select(
         "instrument_id",
         "_day",
         (pl.col("numerator") / pl.col("denominator"))
@@ -727,6 +725,12 @@ def _with_ratio(
         .over("instrument_id")
         .alias("ratio"),
     )
+
+
+def _with_ratio(
+    rows: pl.DataFrame, splits: pl.DataFrame, *, same_day: bool
+) -> pl.DataFrame:
+    """接上 ``ratio``：``_day`` 之后（``same_day`` 时含当天）各次拆股合计，1 股变成多少股。"""
     return rows.join_asof(
         splits,
         on="_day",
@@ -745,7 +749,7 @@ def _trading_day(ts: pl.Expr, series: store.Series) -> pl.Expr:
 
 
 def _split_adjusted(
-    rows: pl.DataFrame, series: store.Series, coins: Mapping[str, str]
+    rows: pl.DataFrame, series: store.Series, splits: pl.DataFrame
 ) -> pl.DataFrame:
     """未复权的股票行情 → 今天的股数口径：一根 bar 所属的交易日之后每拆一次股，价格除以、
     成交量乘以那次的比例。除权日当天的 bar 已经是拆股后的价，不动。"""
@@ -754,7 +758,7 @@ def _split_adjusted(
         _trading_day(pl.col("datetime"), series).alias("_day")
     )
     return (
-        _with_ratio(days, series.venue, coins, same_day=False)
+        _with_ratio(days, splits, same_day=False)
         .with_columns(
             *(pl.col(c) / ratio for c in PRICE_COLUMNS if c in rows.columns),
             *(pl.col(c) * ratio for c in AMOUNT_COLUMNS if c in rows.columns),
@@ -767,6 +771,7 @@ def _with_dividends(
     rows: pl.DataFrame,
     series: store.Series,
     coins: Mapping[str, str],
+    splits: pl.DataFrame,
     start: datetime,
 ) -> pl.DataFrame:
     """填上 ``cash_dividend``。每笔按今天的股数口径：分红按除息前的股数派，同一天又拆股的也要
@@ -778,7 +783,7 @@ def _with_dividends(
     dividends = _actions("dividends", series.venue, coins).filter(
         pl.col("_day") > _trading_day(pl.lit(start - _TICK), series)
     )
-    paid = _with_ratio(dividends, series.venue, coins, same_day=True).select(
+    paid = _with_ratio(dividends, splits, same_day=True).select(
         "instrument_id",
         "_day",
         (pl.col("dividend") / pl.col("ratio"))
@@ -838,11 +843,12 @@ def _read_rows(
     rows = _read(series, names, columns, start=start, end_exclusive=end_exclusive)
     stock = series.market.kind is InstrumentKind.STOCK
     if stock:
-        rows = _split_adjusted(rows, series, names)
+        splits = _splits(series.venue, names)
+        rows = _split_adjusted(rows, series, splits)
     if next(iter(sources.values()))[0] is kline:
         # 只给股票自己：xyz 永续读的也是美股行情，但持有它分不到红
         if stock and "cash_dividend" in columns:
-            rows = _with_dividends(rows, series, names, start)
+            rows = _with_dividends(rows, series, names, splits, start)
         return rows
     multiplier = pl.col("instrument_id").replace_strict(
         {iid: float(units) for iid, (_, _, units) in sources.items()}
