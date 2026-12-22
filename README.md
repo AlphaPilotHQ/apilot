@@ -12,8 +12,9 @@ Crypto, US and China stocks, delisted ones included, from research to live tradi
 [![Python](https://img.shields.io/badge/Python-%E2%89%A53.12-blue)](https://pypi.org/project/apilot/)
 [![Tests](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml/badge.svg)](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml)
 [![License](https://img.shields.io/pypi/l/apilot)](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-join%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/KwRxDesjgH)
 
-[Backtest with AI](https://www.alphapilot.tech?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Data catalog](https://www.alphapilot.tech/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [MCP setup](https://www.alphapilot.tech/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Discord](https://discord.gg/KwRxDesjgH) · [中文](https://github.com/AlphaPilotHQ/apilot/blob/main/README.zh-CN.md)
+[Backtest with AI](https://www.alphapilot.tech?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [Data catalog](https://www.alphapilot.tech/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [MCP setup](https://www.alphapilot.tech/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) · [中文](https://github.com/AlphaPilotHQ/apilot/blob/main/README.zh-CN.md)
 
 </div>
 

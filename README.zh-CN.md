@@ -12,8 +12,10 @@
 [![Python](https://img.shields.io/badge/Python-%E2%89%A53.12-blue)](https://pypi.org/project/apilot/)
 [![Tests](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml/badge.svg)](https://github.com/AlphaPilotHQ/apilot/actions/workflows/tests.yml)
 [![License](https://img.shields.io/pypi/l/apilot)](https://github.com/AlphaPilotHQ/apilot/blob/main/LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-%E5%8A%A0%E5%85%A5%E8%AE%A8%E8%AE%BA-5865F2?logo=discord&logoColor=white)](https://discord.gg/KwRxDesjgH)
+[![微信](https://img.shields.io/badge/%E5%BE%AE%E4%BF%A1-alin__ap-07C160?logo=wechat&logoColor=white)](#交流与贡献)
 
-[AI 回测](https://www.alphapilot.tech/zh-CN?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [数据目录](https://www.alphapilot.tech/zh-CN/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [MCP 接入](https://www.alphapilot.tech/zh-CN/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [Discord](https://discord.gg/KwRxDesjgH) · [English](https://github.com/AlphaPilotHQ/apilot/blob/main/README.md)
+[AI 回测](https://www.alphapilot.tech/zh-CN?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [数据目录](https://www.alphapilot.tech/zh-CN/data?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [MCP 接入](https://www.alphapilot.tech/zh-CN/agent-setup?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) · [English](https://github.com/AlphaPilotHQ/apilot/blob/main/README.md)
 
 </div>
 
@@ -157,7 +159,7 @@ AI 会获取数据、编写策略、执行回测并分析结果。你可以继�
 
 ## 交流与贡献
 
-提问、聊策略来 [Discord](https://discord.gg/KwRxDesjgH)，有中文频道。数据错误和 bug 请提 [issue](https://github.com/AlphaPilotHQ/apilot/issues)，方便跟踪。贡献代码见 [CONTRIBUTING.md](https://github.com/AlphaPilotHQ/apilot/blob/main/CONTRIBUTING.md)。
+提问、聊策略来 [Discord](https://discord.gg/KwRxDesjgH)，有中文频道；也可以加微信 `alin_ap`，备注 apilot。数据错误和 bug 请提 [issue](https://github.com/AlphaPilotHQ/apilot/issues)，方便跟踪。贡献代码见 [CONTRIBUTING.md](https://github.com/AlphaPilotHQ/apilot/blob/main/CONTRIBUTING.md)。
 
 ## 致谢
 
