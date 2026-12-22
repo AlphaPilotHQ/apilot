@@ -28,14 +28,14 @@ An equal-weight S&P 500 portfolio starting in 2016 returned **15.7% a year** usi
 
 **No account or API key required.** Download the same data AlphaPilot uses for backtests and live trading.
 
-- **Delisted assets included.** About 9,600 delisted US stock and ETF tickers, 260 delisted Chinese stocks and 180 delisted perpetual contracts.
+- **Delisted assets included.** About 9,600 delisted US stock and ETF tickers, 390 delisted Chinese stocks and ETFs, and 180 delisted perpetual contracts.
 - **Historical index constituents.** Look up the members of the S&P 500, Nasdaq-100, CSI 300, CSI 500 and CSI 1000 on any trading day in the dataset.
 - **Filing dates alongside reporting periods.** NVIDIA's quarter ended on April 27, 2025, but it filed its 10-Q on May 28. Filter by filing time to keep that report out of an April backtest.
 
 | Market | Approx. coverage | From | Highlights |
 | :--- | ---: | :--- | :--- |
 | US stocks and ETFs | 22,900 tickers | 2016 | Daily and hourly prices, splits, dividends, earnings, insider trades. SEC financials go back to 2009 |
-| China A-shares | 5,500 stocks | 2015 | Shanghai and Shenzhen daily prices, financials, dividends, splits, margin trading |
+| China A-shares and ETFs | 7,400 tickers | 2015 | Shanghai and Shenzhen daily prices, dividends and splits, plus financials and margin trading for stocks |
 | Crypto | 700 perpetuals | 2020 | Daily and hourly prices from Binance and Hyperliquid, funding, open interest, spot volume |
 | US macro | — | 2015 | Treasury yields and economic releases |
 
