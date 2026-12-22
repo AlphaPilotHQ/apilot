@@ -11,7 +11,7 @@ import numpy as np
 import polars as pl
 
 from apilot.constant import FRICTION_RATE, Interval
-from apilot.datafeed.bars import Panel, funding_shares
+from apilot.datafeed.bars import Panel, cash_flows
 from apilot.factor.dsl import calculate_expressions
 from apilot.factor.preparation import (
     MIN_VALID_SHARE,
@@ -64,7 +64,7 @@ class FactorTestResult:
     #: 等权均值；分不出层的截面不计入，不出分位收益时为 None
     quantile_returns: dict[str, list[float | None]] | None
     #: label → 按截面排名加权的多空组合扣费后表现（见 ``_long_short``）：
-    #: ``{annual_return, sharpe, fees, funding}``
+    #: ``{annual_return, sharpe, fees, funding}``，funding 是资金费与分红
     long_short: dict[str, dict[str, float | None]]
     #: 累计 Rank IC ``Frame``，列是 label；斜率即均值，走平即失效期
     ic_cum: Frame
@@ -97,7 +97,7 @@ def evaluate_factors(
     """对每个因子做横截面检验。
 
     Args:
-        bars: 含预热期和资金费率的行情长表，需在表内走完所有持有期。
+        bars: 含预热期和 ``CASH_COLUMNS`` 的行情长表，需在表内走完所有持有期。
         factors: ``{因子名: DSL 表达式}``。
         start: 检验区间起点（含）。
         end: 最晚信号时间（含）。
@@ -120,17 +120,15 @@ def evaluate_factors(
     eligible &= bars["datetime"].is_between(start, end).to_numpy()
     if membership is not None:
         eligible &= membership.to_numpy()
-    close = bars["close"].to_numpy()
     # 在全池共同时间轴上位移；单个标的缺 bar 保留为空，不缩短持有期
     forward_returns = {
-        label: panel.forward_return(close, hold) for label, hold in holds.items()
+        label: panel.forward_return(bars, hold) for label, hold in holds.items()
     }
     # 给持仓估值：缺 bar 沿用上一根，上市前记 0（那时不会有持仓）
-    marks = np.nan_to_num(panel.carried(close), copy=False)
-    # 每单位持仓按结算时的价格付费，持有两端的累计差额不含开仓当根。
-    paid = np.nan_to_num(funding_shares(panel, bars), copy=False)
-    paid *= marks
-    paid.cumsum(axis=0, out=paid)
+    marks = np.nan_to_num(panel.carried(bars["close"].to_numpy()), copy=False)
+    # 每单位持仓累计收到的现金：持有两端之差不含开仓当根
+    received = cash_flows(panel, bars, marks)
+    received.cumsum(axis=0, out=received)
     results: list[FactorTestResult | FactorTestFailure] = []
     for name, expression in factors.items():
         try:
@@ -142,7 +140,7 @@ def evaluate_factors(
                     panel,
                     forward_returns,
                     marks,
-                    paid,
+                    received,
                     eligible,
                     holds,
                     membership,
@@ -163,7 +161,7 @@ def _test_one(
     panel: Panel,
     forward_returns: dict[str, np.ndarray],
     marks: np.ndarray,
-    paid: np.ndarray,
+    received: np.ndarray,
     eligible: np.ndarray,
     periods: dict[str, int],
     membership: pl.Series | None,
@@ -192,7 +190,7 @@ def _test_one(
     quantile_returns = _by_quantile(data, periods)
     # 前向报价只用于统计，建仓只能看到当时的信号。
     finite = factor["factor"].is_finite()
-    book = _rank_weights(factor.filter(finite), panel, marks, paid)
+    book = _rank_weights(factor.filter(finite), panel, marks, received)
     long_short = {label: _long_short(*book, hold) for label, hold in periods.items()}
 
     return FactorTestResult(
@@ -269,7 +267,7 @@ def _by_quantile(
 
 
 def _rank_weights(
-    data: pl.DataFrame, panel: Panel, marks: np.ndarray, paid: np.ndarray
+    data: pl.DataFrame, panel: Panel, marks: np.ndarray, received: np.ndarray
 ) -> tuple[pl.Series, np.ndarray, np.ndarray, np.ndarray]:
     """全部标的按截面排名去均值加权、多空各半仓的目标权重，各持有期共用。
 
@@ -277,11 +275,12 @@ def _rank_weights(
         data: 建仓时能观察到的截面。
         panel: 行情长表的坐标。
         marks: [时间槽, 标的] 的估值价。
-        paid: [时间槽, 标的] 的每单位累计资金费。
+        received: [时间槽, 标的] 的每单位累计收到的资金费与分红。
 
     Returns:
         从第一个有效截面起的时间轴，以及与它等长的三张 bar × 标的矩阵：目标权重
-        （没有有效截面的 bar 全为 0）、估值价、累计资金费。之后逐行取数估值，都按行存。
+        （没有有效截面的 bar 全为 0）、估值价、累计收到的现金。之后逐行取数估值，
+        都按行存。
     """
     rank = pl.col("factor").rank().over("datetime")
     demeaned = rank - rank.mean().over("datetime")
@@ -292,44 +291,44 @@ def _rank_weights(
     weights = np.zeros_like(marks)
     weights[panel.slot[rows], panel.col[rows]] = target["weight"].to_numpy()
     first = int(np.flatnonzero(weights.any(axis=1))[0])
-    return panel.dts[first:], weights[first:], marks[first:], paid[first:]
+    return panel.dts[first:], weights[first:], marks[first:], received[first:]
 
 
 def _long_short(
     times: pl.Series,
     weights: np.ndarray,
     price: np.ndarray,
-    accrued: np.ndarray,
+    received: np.ndarray,
     hold: int,
 ) -> tuple[dict[str, float | None], pl.DataFrame]:
-    """目标权重每 hold 根调仓一次的多空组合，扣手续费与资金费。
+    """目标权重每 hold 根调仓一次的多空组合，计手续费、资金费与分红。
 
     资金分成 hold 份错开建仓，各自每 hold 根换一版持仓。手续费按换手乘
     ``FRICTION_RATE``：换手是同一份资金上一版持仓按持有期涨跌漂移后，与这一版目标
-    权重之差的和；资金费多付空收。与回测同口径。
+    权重之差的和；资金费多付空收，分红多收空付。与回测同口径。
 
     Args:
         times: _rank_weights 给的时间轴。
         weights: 同上，目标权重。
         price: 同上，估值价。
-        accrued: 同上，每单位累计资金费。
+        received: 同上，每单位累计收到的资金费与分红。
         hold: 持有 bar 数。
 
     Returns:
         摘要与扣费后净值（datetime / net，起点 1，之后每个自然日末一个点，没平仓的
-        持仓按当时价格计值）。摘要里收益年化；fees、funding 是每年对收益的贡献，
-        成本为负。
+        持仓按当时价格计值）。摘要里收益年化；fees、funding（资金费与分红）是每年
+        对收益的贡献，付出为负。
     """
     # 首末两版之间每根 bar 都调仓：截面被清洗掉的那一根没有新持仓，但上一版照样要
     # 平仓；最后一版之后不再调仓，与回测期末不强平一致。净值画到末版平仓为止
     span = int(np.flatnonzero(weights.any(axis=1))[-1]) + hold + 1
-    times, weights, price, accrued = (
-        rows[:span] for rows in (times, weights, price, accrued)
+    times, weights, price, received = (
+        rows[:span] for rows in (times, weights, price, received)
     )
     # bar × 标的的矩阵一张就几百 MB：同时只留两张，其余原地算
     # 每版持有的数量，占建仓时权益；乘上某根 bar 的价格就是那时的市值
     units = np.divide(weights, price, out=np.zeros_like(weights), where=weights != 0)
-    funding = -np.einsum("ij,ij->i", units[:-hold], accrued[hold:] - accrued[:-hold])
+    funding = np.einsum("ij,ij->i", units[:-hold], received[hold:] - received[:-hold])
     gross = np.einsum("ij,ij->i", units[:-hold], price[hold:])
     gross -= weights[:-hold].sum(axis=1)
     # 同一份资金的上一版是 hold 根之前那一行：持有期末按各自涨跌漂移、再按组合权益
@@ -346,7 +345,7 @@ def _long_short(
         {
             "datetime": times.gather(at),
             "net": _staggered_nav(
-                units, price - accrued, np.pad(fees, (0, hold)), hold, at
+                units, price + received, np.pad(fees, (0, hold)), hold, at
             ),
         }
     )
@@ -382,7 +381,8 @@ def _staggered_nav(
     Args:
         units: bar × 标的，每根 bar 建的那版持有的数量，占建仓时权益；末尾 hold 根
             只平仓不建仓，全为 0。
-        net_price: 估值价扣掉每单位累计资金费，持有期间的差额就是每单位净损益。
+        net_price: 估值价加上每单位累计收到的资金费与分红，持有期间的差额就是每单位
+            净损益。
         cost: 每版调仓的成本，占建仓时权益，从建仓后的下一个点起计入。
         hold: 持有 bar 数。
         at: 要出净值的 bar 位置，升序。

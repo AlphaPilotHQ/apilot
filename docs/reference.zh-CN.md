@@ -20,6 +20,7 @@
 
 - 按 bar 的收盘价成交，不单独模拟滑点。每笔成交按名义额扣 `friction_rate`（默认 `0.0003`，单边），手续费和滑点都算在里面，请按你的真实成本设置。
 - 永续合约每根 bar 结算资金费：bar 内每小时 `funding_rate` 的均值乘以持有的小时数。费率为正时多头付钱。
+- 股票在除息那根 bar 收到现金分红，不扣红利税；当天才买入的收不到。`xyz:` 永续没有分红。基准、因子检验的收益和模型的训练标签也都计入分红。
 - 总仓位不超过权益的 5 倍，每笔持仓占用的保证金为名义额 ÷ 杠杆。1 倍杠杆的持仓亏完保证金就平仓。杠杆大于 1 的永续合约共用一份全仓保证金，权益低于维持保证金（名义额 ÷ (2 × 杠杆)）时全部平仓。只看收盘价。
 - 不到 10 美元的调仓会跳过，因为 Hyperliquid 会拒单；平仓到零不受此限。
 - 因子和 `get_values` 最多回看 366 根 bar，和实盘加载的历史一样长。
@@ -35,8 +36,9 @@
 | `open`、`high`、`low`、`close`、`volume` | `close` 必填 |
 | `funding_rate` | Hyperliquid 每小时资金费率在 bar 内的均值，没有就留空 |
 | `binance_funding_rate` | Binance 资金费在 bar 内的合计，没有就留空 |
+| `cash_dividend` | 在这根 bar 除息的每股现金分红，和 `close` 同一个股数口径，没有就留空 |
 
-两个资金费列都要有，可以全空。把[标普 500 等权回测](../examples/survivorship_bias.py)中的 `load_backtest_bars(...)` 换成 `Bars(df, delisted_at={}, leverage=leverage)`。`leverage` 是从标的 ID 到杠杆倍数的字典，现货和股票填 1。
+两个资金费列和分红列都要有，可以全空。把[标普 500 等权回测](../examples/survivorship_bias.py)中的 `load_backtest_bars(...)` 换成 `Bars(df, delisted_at={}, leverage=leverage)`。`leverage` 是从标的 ID 到杠杆倍数的字典，现货和股票填 1。
 
 <a name="data"></a>
 
@@ -47,7 +49,7 @@
 - 分区文件：`https://data.alphapilot.tech/{path}/{period}.parquet`，如 [2025 年美股日线](https://data.alphapilot.tech/kline/1d/us/2025.parquet)。
 - 不分区的表：`https://data.alphapilot.tech/{path}.parquet`，如 [美股拆股记录](https://data.alphapilot.tech/splits/us.parquet)。
 
-**标的与价格。** 原始行情文件用 `coin` 标识标的，股票价格未复权。`load_bars` 返回 `instrument_id`，按 `splits/us` 或 `splits/cn` 调整股票价格，不含现金分红。A 股送转、配股也在 `splits/cn` 中。配股需要股东另行出资，因此记录的是除权日价格调整比例，不是股数倍数。
+**标的与价格。** 原始行情文件用 `coin` 标识标的，股票价格未复权。`load_bars` 返回 `instrument_id`，按 `splits/us` 或 `splits/cn` 调整股票价格。现金分红不并进价格，要用就传 `columns=["cash_dividend"]`，单独多一列。A 股送转、配股也在 `splits/cn` 中。配股需要股东另行出资，因此记录的是除权日价格调整比例，不是股数倍数。
 
 **美股代码。** 历史一般挂在公司最新的代码下：`META` 从 2016 年开始，那时它的代码是 `FB`，现在的 `FB` 是另一只证券。代码被别的公司重新用了的，前一家加上最后交易的年月，如 `RDUS-202208`。少数公司的历史断成几段，见[已知缺口](../DATA_KNOWN_ISSUES.zh-CN.md)。
 

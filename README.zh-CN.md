@@ -19,10 +19,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-zh-dark.png">
-  <img alt="标普 500 等权，2016 年起：用今天的成分股年化 15.7%，用当天的成分股年化 10.1%" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-zh-light.png">
+  <img alt="标普 500 等权，2016 年起：用今天的成分股年化 17.9%，用当天的成分股年化 12.3%" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-zh-light.png">
 </picture>
 
-用今天的标普 500 名单回测 2016 年以来的等权组合，年化收益是 **15.7%**。改用每次调仓时的成分股，算上后来被剔除或退市的股票，年化降到 **10.1%**。两组都不含分红。[复现这组回测](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
+用今天的标普 500 名单回测 2016 年以来的等权组合，年化收益是 **17.9%**。改用每次调仓时的成分股，算上后来被剔除或退市的股票，年化降到 **12.3%**。两组都含分红。[复现这组回测](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
 
 ## 免费金融数据
 

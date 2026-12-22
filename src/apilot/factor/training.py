@@ -12,7 +12,7 @@ import numpy as np
 import polars as pl
 
 from apilot.constant import DEFAULT_WARMUP_BARS, Interval
-from apilot.datafeed.bars import FUNDING_COLUMNS, Panel, load_bars_window
+from apilot.datafeed.bars import CASH_COLUMNS, Panel, load_bars_window
 from apilot.factor.analysis import FactorTestFailure, evaluate_factors
 from apilot.factor.dsl import DSLValidationError, calculate_expressions
 from apilot.factor.expression import required_columns
@@ -47,9 +47,8 @@ def training_labels(
         datetime / instrument_id / target / label_end；标签不注入特征输入表。
     """
     panel = Panel.of(bars, bars["instrument_id"].unique().sort().to_list())
-    close = bars["close"].to_numpy()
     # 缺未来价的记空：截面排名把 NaN 当最大值排进去，空值才不参与
-    forward = pl.Series("forward", panel.forward_return(close, horizon)).fill_nan(None)
+    forward = pl.Series("forward", panel.forward_return(bars, horizon)).fill_nan(None)
     labels = calculate_expressions(
         bars.select(_KEYS).with_columns(forward),
         {"target": "pct_cs(forward)"},
@@ -102,8 +101,8 @@ def train_model(
             end=finish,
             warmup_bars=DEFAULT_WARMUP_BARS,
             forward_bars=horizon,
-            # 验证报告的多空组合结算资金费，特征没用到也要加载
-            columns=[*required_columns(features), *FUNDING_COLUMNS],
+            # 标签计分红，验证报告的多空组合还结算资金费：特征没用到也要加载
+            columns=[*required_columns(features), *CASH_COLUMNS],
         )
     except (ValueError, KeyError, FileNotFoundError) as exc:
         raise ResearchInputError(f"{type(exc).__name__}: {exc}") from exc
@@ -136,7 +135,7 @@ def train_model(
         raise ResearchInputError(
             "no training/validation rows remain after purging label overlap"
         )
-    prices = bars.select(*_KEYS, "close", *FUNDING_COLUMNS)
+    prices = bars.select(*_KEYS, "close", *CASH_COLUMNS)
     validation_keys = [bars.select(_KEYS).filter(mask) for mask in valid_masks]
     # 全池缺 bar 或 end 不对齐时，实际标签兑现点可能晚于 end + horizon。
     usable_after = (

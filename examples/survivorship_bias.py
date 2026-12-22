@@ -3,7 +3,7 @@
 Backtests the same equal-weight portfolio twice: once on today's members, as if they had been
 picked in 2016, and once on the members of each day, including stocks that were later dropped
 or delisted. Prices, costs and the engine are the same; only the member list differs. SPY is
-there for reference. Returns are from prices alone, without dividends.
+there for reference. Returns include cash dividends, before tax.
 
 No account or key. Run: python examples/survivorship_bias.py (about two minutes)
 """

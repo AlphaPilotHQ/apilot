@@ -48,6 +48,7 @@ def _reversal_bars(count: int = POOL) -> pl.DataFrame:
                     "volume": np.full(BARS, 1000.0),
                     "funding_rate": np.zeros(BARS),
                     "binance_funding_rate": np.zeros(BARS),
+                    "cash_dividend": np.zeros(BARS),
                 }
             )
         )

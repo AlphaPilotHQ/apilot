@@ -14,14 +14,15 @@ import polars as pl
 
 from apilot.constant import DEFAULT_WARMUP_BARS, FRICTION_RATE, Interval, Offset, Side
 from apilot.datafeed.bars import (
-    FUNDING_COLUMNS,
+    CASH_COLUMNS,
     Bars,
-    funding_shares,
+    cash_flows,
     load_bars_window,
 )
 from apilot.models import TradeData
 from apilot.performance import calculate_statistics
 from apilot.strategies.engine import (
+    STOCK_SUFFIX,
     MarketGrid,
     plan_positions,
     run_bar,
@@ -50,7 +51,7 @@ def load_backtest_bars(
         start: 正式回测起点（含）。
         end: 正式回测终点（含）。
         columns: OHLCV 之外还要加载的登记列，传策略因子用到的
-            （``required_columns``）；资金费率总会加载，用来结算永续持仓。
+            （``required_columns``）；``CASH_COLUMNS`` 总会加载，用来结算持仓。
 
     Raises:
         ValueError: 没有来源能提供该标的与粒度、数据起点晚于 ``start``、
@@ -62,7 +63,7 @@ def load_backtest_bars(
         start=start,
         end=end,
         warmup_bars=DEFAULT_WARMUP_BARS,
-        columns=[*columns, *FUNDING_COLUMNS],
+        columns=[*columns, *CASH_COLUMNS],
     )
     # close 同时用于估值和成交，NaN 会让权益静默变成 NaN
     close = bars.frame["close"]
@@ -107,13 +108,13 @@ class BacktestEngine:
                 单边），一进一出扣两次；回测按 close 零滑点成交。
 
         Raises:
-            ValueError: bars 缺资金费列，或有标的没给杠杆。平台加载的都齐全，自带数据的人
-                漏了，原本要到回放时才报 polars 的缺列和 KeyError。
+            ValueError: bars 缺资金费或分红列，或有标的没给杠杆。平台加载的都齐全，自带数据的
+                人漏了，原本要到回放时才报 polars 的缺列和 KeyError。
         """
-        if missing := [c for c in FUNDING_COLUMNS if c not in grid.frame.columns]:
+        if missing := [c for c in CASH_COLUMNS if c not in grid.frame.columns]:
             raise ValueError(
                 f"bars have no {', '.join(missing)}: add the column, null where an "
-                "instrument has no funding"
+                "instrument has none"
             )
         if unlevered := sorted(set(grid.instrument_ids) - grid.leverage.keys()):
             raise ValueError(
@@ -128,9 +129,10 @@ class BacktestEngine:
         self._steps = dict.fromkeys(grid.instrument_ids, float(size))
 
         self.cash = self.capital
-        # 两项成本对权益的累计贡献，付出为负
+        # 手续费、资金费、分红对权益的累计贡献，付出为负
         self.fee_pnl = 0.0
         self.funding_pnl = 0.0
+        self.dividend_pnl = 0.0
         self.positions: dict[str, float] = {}
         # 持仓加权开仓均价（用于计算单笔交易 profit）
         self._pos_cost: defaultdict[str, float] = defaultdict(float)
@@ -146,16 +148,18 @@ class BacktestEngine:
         grid = self.grid
         first = bisect_left(grid.dts, self.start)
         benchmark = grid.benchmark(first)
-        shares = funding_shares(grid.panel, grid.frame)
+        flows = cash_flows(grid.panel, grid.frame, grid.read("close"))
         # 每根 bar 结算后的（时点, 权益, 多头敞口, 空头敞口, 累计手续费, 累计资金费,
-        # 基准净值）
+        # 累计分红, 基准净值）
         marks: list[
-            tuple[datetime, float, float | None, float | None, float, float, float]
+            tuple[
+                datetime, float, float | None, float | None, float, float, float, float
+            ]
         ] = []
         for slot in range(first, len(grid.dts)):
             now, prices = grid.dts[slot], grid.prices(slot)
-            # 槽位内持有的仓位先结资金费、看要不要强平，再回调策略
-            self._settle_funding(shares[slot], prices)
+            # 槽位内持有的仓位先结资金费和分红、看要不要强平，再回调策略
+            self._settle(flows[slot])
             self._liquidate(prices, now)
             bars = grid.bars_at(slot)
             weights = run_bar(self.strategy, grid, slot, bars, self.positions)
@@ -190,6 +194,7 @@ class BacktestEngine:
                     sum(n for n in notionals if n < 0) / equity if equity > 0 else None,
                     self.fee_pnl,
                     self.funding_pnl,
+                    self.dividend_pnl,
                     benchmark[slot],
                 )
             )
@@ -202,17 +207,18 @@ class BacktestEngine:
                 "short": pl.Float64,
                 "fees": pl.Float64,
                 "funding": pl.Float64,
+                "dividends": pl.Float64,
                 "benchmark": pl.Float64,
             },
             orient="row",
         )
-        # 权益与累计成本取当日最后一根 bar 之后的账户状态；敞口取当日各 bar 的平均，
+        # 权益与累计收付取当日最后一根 bar 之后的账户状态；敞口取当日各 bar 的平均，
         # 日内开平的仓位才不会被收盘快照漏掉
         self.daily_df = by_bar.group_by(
             pl.col("datetime").dt.date().alias("date"), maintain_order=True
         ).agg(
             pl.col("long", "short").mean(),
-            pl.col("balance", "fees", "funding", "benchmark").last(),
+            pl.col("balance", "fees", "funding", "dividends", "benchmark").last(),
         )
         self.stats = calculate_statistics(
             by_bar, capital=self.capital, trades=self.trades
@@ -225,22 +231,20 @@ class BacktestEngine:
             pos * prices[instrument_id] for instrument_id, pos in self.positions.items()
         )
 
-    def _settle_funding(self, shares: np.ndarray, prices: dict[str, float]) -> None:
-        """结算上一格以来持有的永续仓位：多头付、空头收。
+    def _settle(self, flows: np.ndarray) -> None:
+        """收付上一格以来的持仓产生的现金：永续的资金费，股票的分红。
 
         Args:
-            shares: 各标的这一格付的资金费、占名义额（``funding_shares`` 的一行），列与
-                ``grid.instrument_ids`` 同序；没有费率的为 NaN。
-            prices: 各标的的估值价。
+            flows: ``cash_flows`` 的一行，列与 ``grid.instrument_ids`` 同序。
         """
-        by_id = dict(zip(self.grid.instrument_ids, shares.tolist(), strict=True))
+        by_id = dict(zip(self.grid.instrument_ids, flows.tolist(), strict=True))
         for instrument_id, pos in self.positions.items():
-            share = by_id[instrument_id]
-            if share != share:
-                continue
-            paid = pos * prices[instrument_id] * share
-            self.cash -= paid
-            self.funding_pnl -= paid
+            received = pos * by_id[instrument_id]
+            self.cash += received
+            if instrument_id.endswith(STOCK_SUFFIX):
+                self.dividend_pnl += received
+            else:
+                self.funding_pnl += received
 
     def _require_margin(self, weights: dict[str, float]) -> None:
         """回测里保证金不够直接报错，策略作者当场改权重。

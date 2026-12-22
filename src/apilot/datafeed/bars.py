@@ -9,8 +9,9 @@
 市场里没有这类数据的标的（现货没有资金费率）这些列为空。交易日历不同的市场
 （``_CALENDARS``）时间轴对不上，不能混在一起。
 
-股票行情存的是未复权价，读的时候按拆股表换算到今天的股数口径，不含分红；数据源在非交易日
-给的零星日线在这里去掉。美股另有小时线，含盘前、盘后与夜盘（``session_day``）。
+股票行情存的是未复权价，读的时候按拆股表换算到今天的股数口径；现金分红不并进价格，单独一列
+``cash_dividend``。数据源在非交易日给的零星日线在这里去掉。美股另有小时线，含盘前、盘后与
+夜盘（``session_day``）。
 
 Hyperliquid 永续的行情都读统一行情（K 线 Binance 优先、Hyperliquid 补位，历史比
 Hyperliquid 长；资金费两家各一列；持仓量、多空比与现货是 Binance 的），按真实币名读、
@@ -86,8 +87,10 @@ US_OVERNIGHT = timedelta(hours=4)
 _SOURCE_ONLY = "binance"
 #: 结算永续持仓的费率列。Hyperliquid 永续按这个顺序取第一个有值的：它自己的，还没有
 #: 资金费的年份（2023-05 之前）用 Binance 的；综合标的反过来，同它的 K 线一样 Binance
-#: 优先。见 ``funding_shares``
+#: 优先。见 ``cash_flows``
 FUNDING_COLUMNS = ("funding_rate", "binance_funding_rate")
+#: 持仓期间收付的现金由这几列算，回测、因子检验和训练总要加载：永续的资金费，股票的分红
+CASH_COLUMNS = (*FUNDING_COLUMNS, "cash_dividend")
 #: 换算合约单位时，价格类的列乘以一个合约是多少枚币，数量类的除以它
 PRICE_COLUMNS = ("open", "high", "low", "close", "vwap", "spot_close")
 AMOUNT_COLUMNS = (
@@ -142,6 +145,12 @@ COLUMNS: dict[str, Column] = {
         "Traded volume in base units. A US stock daily bar has everything traded "
         "from the previous close to this close, pre-market, after-hours and "
         "overnight included.",
+    ),
+    "cash_dividend": Column(
+        "kline",
+        "sum",
+        "Cash dividend per share of a stock that goes ex on this bar, in the same "
+        "split-adjusted shares as close; 0 on other bars, null for perps and spot.",
     ),
     "trade_count": Column(
         "kline", "sum", "Number of trades, over the same span as volume."
@@ -359,54 +368,71 @@ class Panel:
             carried[self.stale[slots, cols] & ~np.isnan(carried)] = 0.0
         return carried
 
-    def forward_return(self, close: np.ndarray, bars: int) -> np.ndarray:
-        """每行持有 ``bars`` 个时间槽的收益；那一槽这个标的没有 bar 或超出时间轴为 NaN。
+    def forward_return(self, frame: pl.DataFrame, bars: int) -> np.ndarray:
+        """每行持有 ``bars`` 个时间槽的收益，含期间的分红、不含资金费；那一槽这个标的没有
+        bar 或超出时间轴为 NaN。
 
         Args:
-            close: 长表的收盘价，与行同序。
+            frame: 建索引的那张长表，要有 ``close`` 与 ``cash_dividend``。
             bars: 按全池时间轴数的槽数，单个标的缺的 bar 也算。
 
         Returns:
             与行同序。
         """
+        close = frame["close"].to_numpy()
+        # 到这根 bar 为止每股累计分到的现金：两端之差不含建仓当根除息的那笔
+        paid = frame.select(
+            pl.col("cash_dividend")
+            .fill_null(0.0)
+            .cum_sum()
+            .over("instrument_id", order_by="datetime")
+        )["cash_dividend"].to_numpy()
         target = self.slot + bars
         inside = target < len(self.dts)
         later = self.row[np.where(inside, target, 0), self.col]
         returns = close[later]
+        returns += paid[later] - paid
         returns /= close
         returns -= 1
         returns[~inside | (self.slot[later] != target)] = np.nan
         return returns
 
 
-def funding_shares(panel: Panel, frame: pl.DataFrame) -> np.ndarray:
-    """[时间槽, 标的] 这一槽结算的资金费，占名义额，多头付为正；没有费率的为 NaN。
+def cash_flows(panel: Panel, frame: pl.DataFrame, price: np.ndarray) -> np.ndarray:
+    """[时间槽, 标的] 从上一槽起持有一单位，这一槽收到的现金；空头付同样的数，没有的为 0。
 
-    回测逐槽扣、因子检验的多空组合累加，规则只有这一份。每个标的按 ``FUNDING_COLUMNS``
-    的顺序取第一个有值的费率列，综合标的反过来。小时费率（bar 内均值）乘离
-    上一槽的实际时长：所有标的都没有 bar 的时刻不在时间轴上，那几个小时并进下一槽结算。
-    这个标的缺 bar、别的标的有 bar 的槽位，小时费率沿用上一根、结算合计记 0；真实 bar
-    上缺费率不结算，现货没有费率。
+    回测逐槽收付、因子检验的多空组合累加，规则只有这一份。一个标的只有其中一种：股票是
+    这一槽除息的分红，永续是资金费，费率为正时多头付、为负。
+
+    每个永续按 ``FUNDING_COLUMNS`` 的顺序取第一个有值的费率列，综合标的反过来。小时费率
+    （bar 内均值）乘离上一槽的实际时长：所有标的都没有 bar 的时刻不在时间轴上，那几个小时
+    并进下一槽结算。这个标的缺 bar、别的标的有 bar 的槽位，小时费率沿用上一根、结算合计
+    记 0；真实 bar 上缺费率不结算，现货没有费率。
 
     Args:
         panel: ``frame`` 的坐标。
-        frame: 含 ``FUNDING_COLUMNS`` 的 bar 长表。
+        frame: 含 ``CASH_COLUMNS`` 的 bar 长表。
+        price: [时间槽, 标的] 的估值价，资金费按它算名义额。
     """
     hours = panel.dts.diff().dt.total_seconds().to_numpy()[:, None] / 3600
-    rates = []
-    for column in FUNDING_COLUMNS:
+
+    def settled(column: str) -> np.ndarray:
         flow = column in FLOW_COLUMNS
-        rate = panel.carried(frame[column].to_numpy(), flow=flow)
+        values = panel.carried(frame[column].to_numpy(), flow=flow)
         if not flow:
-            rate *= hours
-        rates.append(rate)
-    # 合进第一列，不另起整张矩阵：综合标的第二列有值就用它，其余标的第一列缺值才用
-    first, second = rates
+            values *= hours
+        return values
+
+    # 一张矩阵几百 MB：都合进第一张，别的用完就放。综合标的第二列有值就用它，其余标的
+    # 第一列缺值才用
+    flows, other = map(settled, FUNDING_COLUMNS)
     research = np.array([is_research(iid) for iid in panel.instrument_ids])
-    np.copyto(
-        first, second, where=np.where(research, ~np.isnan(second), np.isnan(first))
-    )
-    return first
+    np.copyto(flows, other, where=np.where(research, ~np.isnan(other), np.isnan(flows)))
+    del other
+    flows *= price
+    np.nan_to_num(np.negative(flows, out=flows), copy=False)
+    flows += np.nan_to_num(settled("cash_dividend"), copy=False)
+    return flows
 
 
 #: Binance 合约代码里表示「多少枚」的前缀，长的在前
@@ -674,49 +700,111 @@ def _read(
     ).rename({"coin": "instrument_id"})
 
 
+def _actions(name: str, venue: str, coins: Mapping[str, str]) -> pl.DataFrame:
+    """拆股表或分红表里这些股票的行，按除权日（``_day``）升序。"""
+    raw = store.PublicStore().get_bytes(f"{name}/{venue}.parquet")
+    ids = {coin: iid for iid, coin in coins.items()}
+    return (
+        pl.read_parquet(io.BytesIO(raw))
+        .filter(pl.col("symbol").is_in(list(ids)))
+        .with_columns(
+            pl.col("symbol").replace_strict(ids).alias("instrument_id"),
+            pl.col("date").cast(pl.Datetime("us")).alias("_day"),
+        )
+        .sort("_day")
+    )
+
+
+def _with_ratio(
+    rows: pl.DataFrame, venue: str, coins: Mapping[str, str], *, same_day: bool
+) -> pl.DataFrame:
+    """接上 ``ratio``：``_day`` 之后（``same_day`` 时含当天）各次拆股合计，1 股变成多少股。"""
+    splits = _actions("splits", venue, coins).select(
+        "instrument_id",
+        "_day",
+        (pl.col("numerator") / pl.col("denominator"))
+        .cum_prod(reverse=True)
+        .over("instrument_id")
+        .alias("ratio"),
+    )
+    return rows.join_asof(
+        splits,
+        on="_day",
+        by="instrument_id",
+        strategy="forward",
+        allow_exact_matches=same_day,
+        check_sortedness=False,
+    ).with_columns(pl.col("ratio").fill_null(1.0))
+
+
+def _trading_day(ts: pl.Expr, series: store.Series) -> pl.Expr:
+    """股票 bar 的时刻 → 它所属的交易日。日线标在交易日零点；小时线标的是 UTC 时刻，按
+    ``session_day`` 换：冬令时前一天美东 19 点那根标在第二天的 UTC 零点。"""
+    day = ts if series.interval is Interval.DAILY else session_day(ts)
+    return day.cast(pl.Datetime("us"))
+
+
 def _split_adjusted(
     rows: pl.DataFrame, series: store.Series, coins: Mapping[str, str]
 ) -> pl.DataFrame:
     """未复权的股票行情 → 今天的股数口径：一根 bar 所属的交易日之后每拆一次股，价格除以、
-    成交量乘以那次的比例。除权日当天的 bar 已经是拆股后的价，不动。日线标在交易日零点；
-    小时线标的是 UTC 时刻，按 ``session_day`` 换成交易日：冬令时前一天美东 19 点那根标在
-    除权日的 UTC 零点，还是拆股前的价。"""
-    raw = store.PublicStore().get_bytes(f"splits/{series.venue}.parquet")
-    ids = {coin: iid for iid, coin in coins.items()}
-    splits = (
-        pl.read_parquet(io.BytesIO(raw))
-        .filter(pl.col("symbol").is_in(list(ids)))
-        .sort("date")
-        .select(
-            pl.col("symbol").replace_strict(ids).alias("instrument_id"),
-            pl.col("date").cast(pl.Datetime("us")).alias("_day"),
-            # 这一次和之后各次合计：1 股变成多少股
-            (pl.col("numerator") / pl.col("denominator"))
-            .cum_prod(reverse=True)
-            .over("symbol")
-            .alias("ratio"),
-        )
+    成交量乘以那次的比例。除权日当天的 bar 已经是拆股后的价，不动。"""
+    ratio = pl.col("ratio")
+    days = rows.sort("datetime").with_columns(
+        _trading_day(pl.col("datetime"), series).alias("_day")
     )
-    day = pl.col("datetime")
-    if series.interval is not Interval.DAILY:
-        day = session_day(day)
-    ratio = pl.col("ratio").fill_null(1.0)
     return (
-        rows.with_columns(day.cast(pl.Datetime("us")).alias("_day"))
-        .sort("_day", "datetime")
-        .join_asof(
-            splits,
-            on="_day",
-            by="instrument_id",
-            strategy="forward",
-            allow_exact_matches=False,
-            check_sortedness=False,
-        )
+        _with_ratio(days, series.venue, coins, same_day=False)
         .with_columns(
             *(pl.col(c) / ratio for c in PRICE_COLUMNS if c in rows.columns),
             *(pl.col(c) * ratio for c in AMOUNT_COLUMNS if c in rows.columns),
         )
         .drop("_day", "ratio")
+    )
+
+
+def _with_dividends(
+    rows: pl.DataFrame,
+    series: store.Series,
+    coins: Mapping[str, str],
+    start: datetime,
+) -> pl.DataFrame:
+    """填上 ``cash_dividend``。每笔按今天的股数口径：分红按除息前的股数派，同一天又拆股的也要
+    除以那次的比例。除息日停牌的记在复牌那根上，日内的记在除息日第一根上。
+
+    ``start`` 是 ``rows`` 的窗口起点，那一刻之前已经开始的交易日除息的不算：第一根在窗口
+    之前。分段加载拼起来，每笔只有一次。
+    """
+    dividends = _actions("dividends", series.venue, coins).filter(
+        pl.col("_day") > _trading_day(pl.lit(start - _TICK), series)
+    )
+    paid = _with_ratio(dividends, series.venue, coins, same_day=True).select(
+        "instrument_id",
+        "_day",
+        (pl.col("dividend") / pl.col("ratio"))
+        .cum_sum()
+        .over("instrument_id")
+        .alias("_paid"),
+    )
+    total = pl.col("_paid").fill_null(0.0)
+    return (
+        rows.sort("datetime")
+        .with_columns(_trading_day(pl.col("datetime"), series).alias("_day"))
+        .join_asof(
+            paid,
+            on="_day",
+            by="instrument_id",
+            strategy="backward",
+            check_sortedness=False,
+        )
+        .with_columns(
+            # 比上一根多出来的累计分红，首根是窗口开始以来的
+            total.diff()
+            .over("instrument_id", order_by="datetime")
+            .fill_null(total)
+            .alias("cash_dividend")
+        )
+        .drop("_day", "_paid")
     )
 
 
@@ -740,7 +828,7 @@ def _read_rows(
     """``kline`` 上的标的在 ``series`` 里 ``[start, end_exclusive)`` 内的行。
 
     ``series`` 是 K 线行所在的那条（``rows_of``）或与它同市场的另一类（``companion``），
-    ``coins`` 是标的 id → 它在 ``kline`` 里的 coin。股票按拆股换算。K 线行在别处的
+    ``coins`` 是标的 id → 它在 ``kline`` 里的 coin。股票按拆股换算、填上分红。K 线行在别处的
     （Hyperliquid 永续读统一行情，xyz 永续读同粒度的美股行情）：换算回 Hyperliquid 的合约单位
     （``kPEPE`` 是 1000 枚 PEPE，``xyz:SP500`` 是 10 份 SPY），Hyperliquid 下架之后的
     行不要——区间型到末根开盘为止，资金费到末根收盘那次结算为止。
@@ -748,9 +836,13 @@ def _read_rows(
     sources = {iid: rows_of(kline, coin, index) for iid, coin in coins.items()}
     names = {iid: name for iid, (_, name, _) in sources.items()}
     rows = _read(series, names, columns, start=start, end_exclusive=end_exclusive)
-    if series.market.kind is InstrumentKind.STOCK:
+    stock = series.market.kind is InstrumentKind.STOCK
+    if stock:
         rows = _split_adjusted(rows, series, names)
     if next(iter(sources.values()))[0] is kline:
+        # 只给股票自己：xyz 永续读的也是美股行情，但持有它分不到红
+        if stock and "cash_dividend" in columns:
+            rows = _with_dividends(rows, series, names, start)
         return rows
     multiplier = pl.col("instrument_id").replace_strict(
         {iid: float(units) for iid, (_, _, units) in sources.items()}

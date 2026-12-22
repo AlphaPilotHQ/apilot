@@ -19,7 +19,7 @@ def _stats(points: list[tuple[timedelta, float]]) -> dict:
 
 def _monthly(days: list[datetime], balances: list[float]) -> list:
     df = pl.DataFrame({"datetime": days, "balance": balances}).with_columns(
-        long=0.0, short=0.0, fees=0.0, funding=0.0, benchmark=1.0
+        long=0.0, short=0.0, fees=0.0, funding=0.0, dividends=0.0, benchmark=1.0
     )
     return calculate_statistics(df, capital=100.0, trades=[])["monthly_returns"]
 

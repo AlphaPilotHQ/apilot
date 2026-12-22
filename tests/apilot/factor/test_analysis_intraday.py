@@ -6,7 +6,7 @@ import numpy as np
 import polars as pl
 import pytest
 from apilot.constant import FRICTION_RATE, Interval
-from apilot.datafeed.bars import FLOW_COLUMNS, Panel, funding_shares
+from apilot.datafeed.bars import FLOW_COLUMNS, Panel, cash_flows
 from apilot.datafeed.bars import FUNDING_COLUMNS as FUNDING
 from apilot.factor.analysis import (
     QUANTILE_SIGNIFICANT_DIGITS,
@@ -29,6 +29,7 @@ def test_equal_weight_returns_keep_their_horizons():
             "volume": np.tile(rates, 40),
             "funding_rate": np.zeros(40 * len(rates)),
             "binance_funding_rate": np.zeros(40 * len(rates)),
+            "cash_dividend": np.zeros(40 * len(rates)),
         }
     )
     (result,) = evaluate_factors(
@@ -66,6 +67,7 @@ def _daily(
     close: np.ndarray | float = 100.0,
     *,
     column: str = "funding_rate",
+    dividend: np.ndarray | float = 0.0,
 ) -> list[FactorTestResult]:
     """日线检验；价格默认不动，多空毛收益为零，净值里只剩手续费与资金费。
 
@@ -74,6 +76,7 @@ def _daily(
         funding: 每个标的的小时资金费率。
         close: 天 × 标的的收盘价，或所有格子共用的一个价。
         column: 费率放在哪一列，另一列为空。
+        dividend: 天 × 标的的每股分红，或所有格子共用的一个数。
     """
     dates = [datetime(2025, 1, 1) + timedelta(days=i) for i in range(DAYS)]
     n = rank.shape[1]
@@ -85,6 +88,7 @@ def _daily(
             "volume": rank.reshape(-1),
             **{c: pl.Series([None] * (n * DAYS), dtype=pl.Float64) for c in FUNDING},
             column: np.tile(funding, DAYS),
+            "cash_dividend": np.broadcast_to(dividend, (DAYS, n)).reshape(-1),
         }
     )
     return evaluate_factors(
@@ -201,6 +205,26 @@ def test_long_short_books_moves_on_the_day_they_happen():
     )
 
 
+def test_long_short_short_leg_pays_dividends():
+    """做空的两只每天除息 1、价格不动：空头要把分红付给出借人，不能白赚除息的跌幅。"""
+    dividend = np.zeros((DAYS, 10))
+    dividend[:, :2] = 1.0
+
+    (result,) = _daily(
+        np.tile(np.arange(10.0), (DAYS, 1)), np.zeros(10), dividend=dividend
+    )
+
+    assert isinstance(result, FactorTestResult)
+    # 排名最低两只的权重 -(4.5 + 3.5) / 25，价格 100
+    daily = 8 / 25 / 100
+    assert result.long_short["1d"]["funding"] == pytest.approx(
+        -daily * 365, abs=ROUNDING
+    )
+    assert result.long_short_nav["1d"]["series"]["net"][1] == pytest.approx(
+        1 - FRICTION_RATE - daily, abs=ROUNDING
+    )
+
+
 def test_funding_settles_every_hour_without_a_bar():
     """缺 bar 的小时：别的标的有 bar 时小时费率沿用上一根（与回测网格一致）；所有标的
     都没有 bar 时并进下一根按实际时长结算。Binance 的结算合计记 0，沿用的话同一笔结算
@@ -214,11 +238,14 @@ def test_funding_settles_every_hour_without_a_bar():
             "instrument_id": ["A"] * 5 + ["B"] * 5 + ["C-USD-PERP"] * 5,
             "funding_rate": [1e-4, 2e-4, None, 4e-4, 5e-4] + [0.0] * 5 + [None] * 5,
             "binance_funding_rate": [None] * 10 + [0.0, 8e-4, 0.0, 0.0, 0.0],
+            "cash_dividend": pl.Series([None] * 15, dtype=pl.Float64),
         }
     )
 
-    shares = funding_shares(Panel.of(rates, ["A", "B", "C-USD-PERP"]), rates)
-    paid = np.nan_to_num(shares).cumsum(axis=0)
+    flows = cash_flows(
+        Panel.of(rates, ["A", "B", "C-USD-PERP"]), rates, np.ones((6, 3))
+    )
+    paid = -flows.cumsum(axis=0)
 
     # 02:00 沿用 01:00 的 2e-4；03:00 的 bar 没有费率，记 0；06:00 结算 05:00、06:00 两小时
     assert paid[:, 0] == pytest.approx([0, 2e-4, 4e-4, 4e-4, 8e-4, 18e-4])
@@ -238,6 +265,7 @@ def test_long_short_inside_one_day_does_not_fail_the_group():
             "volume": np.tile(rates, 20),
             "funding_rate": np.zeros(240),
             "binance_funding_rate": np.zeros(240),
+            "cash_dividend": np.zeros(240),
         }
     )
 

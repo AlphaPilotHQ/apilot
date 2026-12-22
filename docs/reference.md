@@ -20,6 +20,7 @@ Operators: `delay`, `delta`, `mean`, `std`, `sum`, `min`, `max`, `product`, `qua
 
 - Orders fill at the signal bar's close. Every fill pays `friction_rate` of its notional (default `0.0003`, one side) for fees and slippage together; set it to your real cost.
 - Perpetuals pay or receive funding every bar: the bar's mean hourly `funding_rate` times the hours held. Longs pay when it is positive.
+- Stocks receive the cash dividend, before tax, on the bar they go ex; a stock bought on that bar does not. `xyz:` perpetuals have no dividends. The benchmark, factor test returns and model labels include dividends too.
 - Gross exposure is capped at 5× equity, and each leg posts notional ÷ its leverage as margin. A leg at 1× is closed once its margin is lost. Perpetuals above 1× share one cross margin and are all closed when equity falls below maintenance (notional ÷ (2 × leverage)). Only the close is checked.
 - Trades smaller than $10 are skipped, as Hyperliquid rejects them; closing a position to zero always goes through.
 - Factors and `get_values` can look back at most 366 bars, the history live trading loads.
@@ -35,8 +36,9 @@ A backtest reads a `Bars` table: one row per instrument per bar.
 | `open`, `high`, `low`, `close`, `volume` | `close` is required |
 | `funding_rate` | Hyperliquid hourly funding rate, mean within the bar; null where there is none |
 | `binance_funding_rate` | Binance funding, sum within the bar; null where there is none |
+| `cash_dividend` | Cash dividend per share that goes ex on this bar, on the same share basis as `close`; null where there is none |
 
-Both funding columns must be there, even if all null. Wrap the table in `Bars(df, delisted_at={}, leverage=leverage)`, where `leverage` maps each instrument ID to its leverage (1 for spot and stocks). Use these bars instead of `load_backtest_bars(...)` in the [S&P 500 example](../examples/survivorship_bias.py).
+Both funding columns and `cash_dividend` must be there, even if all null. Wrap the table in `Bars(df, delisted_at={}, leverage=leverage)`, where `leverage` maps each instrument ID to its leverage (1 for spot and stocks). Use these bars instead of `load_backtest_bars(...)` in the [S&P 500 example](../examples/survivorship_bias.py).
 
 ## Data
 
@@ -45,7 +47,7 @@ The [file index](https://data.alphapilot.tech/index.json) lists paths and partit
 - Partitioned: `https://data.alphapilot.tech/{path}/{period}.parquet`, e.g. [US daily prices for 2025](https://data.alphapilot.tech/kline/1d/us/2025.parquet).
 - Unpartitioned: `https://data.alphapilot.tech/{path}.parquet`, e.g. [US stock splits](https://data.alphapilot.tech/splits/us.parquet).
 
-**Symbols and prices.** Raw price files use `coin` and contain unadjusted stock prices. `load_bars` returns `instrument_id` and adjusts prices using `splits/us` or `splits/cn`, excluding cash dividends. For A-shares, `splits/cn` also covers bonus shares and rights issues. Since shareholders pay for new shares in a rights issue, the ratio describes the price adjustment on the ex-rights date, not the increase in share count.
+**Symbols and prices.** Raw price files use `coin` and contain unadjusted stock prices. `load_bars` returns `instrument_id` and adjusts prices using `splits/us` or `splits/cn`. Cash dividends are not folded into prices; pass `columns=["cash_dividend"]` to get them as a separate column. For A-shares, `splits/cn` also covers bonus shares and rights issues. Since shareholders pay for new shares in a rights issue, the ratio describes the price adjustment on the ex-rights date, not the increase in share count.
 
 **US tickers.** A company's history is generally filed under its latest ticker. `META` starts in 2016, when it still traded as `FB`; `FB` is now a different security. When a ticker has been reused, the earlier company's ticker carries the year and month it last traded, e.g. `RDUS-202208`. A few companies' histories are split across several tickers; see [known issues](../DATA_KNOWN_ISSUES.zh-CN.md) (in Chinese).
 

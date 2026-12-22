@@ -19,10 +19,10 @@ Crypto, US and China stocks, delisted ones included, from research to live tradi
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-dark.png">
-  <img alt="Equal-weight S&P 500 from 2016: 15.7% a year on today's members, 10.1% on the members of each day" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-light.png">
+  <img alt="Equal-weight S&P 500 from 2016: 17.9% a year on today's members, 12.3% on the members of each day" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-light.png">
 </picture>
 
-An equal-weight S&P 500 portfolio starting in 2016 returned **15.7% a year** using today's constituents. With the constituents at each rebalance, including stocks later dropped or delisted, it returned **10.1%**. Both figures exclude dividends. [Reproduce the comparison](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
+An equal-weight S&P 500 portfolio starting in 2016 returned **17.9% a year** using today's constituents. With the constituents at each rebalance, including stocks later dropped or delisted, it returned **12.3%**. Both figures include dividends. [Reproduce the comparison](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
 
 ## Free financial data
 

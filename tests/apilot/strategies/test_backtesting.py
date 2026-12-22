@@ -7,7 +7,7 @@ import numpy as np
 import polars as pl
 import pytest
 from apilot.constant import DEFAULT_WARMUP_BARS, Interval
-from apilot.datafeed.bars import FUNDING_COLUMNS, Bars
+from apilot.datafeed.bars import CASH_COLUMNS, Bars
 from apilot.datafeed.universe import Universe
 from apilot.models import BarData
 from apilot.strategies.backtest import BacktestEngine
@@ -321,17 +321,48 @@ class TestFundingSettlement:
         assert engine.stats["fee_return"] == pytest.approx(-fee / 10_000.0)
 
 
+def test_stock_holder_receives_dividends_that_go_ex_after_buying(run_backtest):
+    """每天除息 5、价格跌 5：买入当天除息的那笔不归买的人，之后的归；权益和基准都不因除息
+    变少，也不记成资金费。"""
+    stock = "AAA-USD-STOCK"
+    df = pl.DataFrame(
+        {
+            "datetime": [DAY0 + timedelta(days=i) for i in range(3)],
+            "instrument_id": [stock] * 3,
+            "close": [100.0, 95.0, 90.0],
+            "cash_dividend": [5.0, 5.0, 5.0],
+        }
+    )
+
+    class Hold(Strategy):
+        def on_data(self, bars: dict[str, BarData]) -> None:
+            if self.get_pos(stock) == 0:
+                self.rebalance({stock: 1.0})
+
+    engine = run_backtest(
+        df, Interval.DAILY, Hold, leverage={stock: 1}, friction_rate=0.0
+    )
+
+    # 100 股，两次各收 500
+    assert engine.daily_df["dividends"].to_list() == pytest.approx([0, 500, 1000])
+    assert engine.daily_df["balance"].to_list() == pytest.approx([10_000.0] * 3)
+    assert engine.stats["dividend_return"] == pytest.approx(0.1)
+    assert engine.stats["funding_return"] == 0.0
+    # 基准每天再平衡：(95 + 5) / 100，再 (90 + 5) / 95
+    assert engine.daily_df["benchmark"].to_list() == pytest.approx([1, 1, 1])
+
+
 @pytest.mark.parametrize(
     ("columns", "leverage", "error"),
     [
-        ((), {SYM: 3}, "no funding_rate, binance_funding_rate"),
-        (FUNDING_COLUMNS, {}, f"no leverage for {SYM}"),
+        ((), {SYM: 3}, "no funding_rate, binance_funding_rate, cash_dividend"),
+        (CASH_COLUMNS, {}, f"no leverage for {SYM}"),
     ],
 )
-def test_own_bars_missing_funding_or_leverage_fail_before_the_replay(
+def test_own_bars_missing_cash_columns_or_leverage_fail_before_the_replay(
     columns, leverage, error
 ):
-    """自带数据漏了资金费列或杠杆：建引擎时就说缺什么，不在回放中途报 polars 缺列或 KeyError。"""
+    """自带数据漏了资金费、分红列或杠杆：建引擎时就说缺什么，不在回放中途报 polars 缺列或 KeyError。"""
     frame = pl.DataFrame(
         {"datetime": [DAY0], "instrument_id": [SYM], "close": [100.0]}
     ).with_columns(pl.lit(None, pl.Float64).alias(c) for c in columns)

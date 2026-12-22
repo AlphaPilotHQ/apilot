@@ -16,6 +16,7 @@ def _prices(dates, values):
             "datetime": [d for d in dates for _ in assets],
             "instrument_id": assets * len(dates),
             "close": np.asarray(values, dtype=float).reshape(-1),
+            "cash_dividend": 0.0,
         }
     )
 
@@ -23,8 +24,7 @@ def _prices(dates, values):
 def _forward(prices: pl.DataFrame, hold: int) -> np.ndarray:
     """每行持有 hold 根的前向收益，与行同序。"""
     panel = Panel.of(prices, prices["instrument_id"].unique().sort().to_list())
-    close = prices["close"].to_numpy()
-    return panel.forward_return(close, hold)
+    return panel.forward_return(prices, hold)
 
 
 @pytest.mark.parametrize("leading", [0, 3])
@@ -52,6 +52,17 @@ def test_missing_asset_bar_does_not_shift_forward_horizon():
     )
     np.testing.assert_allclose(_forward(prices, 1)[:2], [1.0, np.nan])
     np.testing.assert_allclose(_forward(prices, 2)[:2], [3.0, 3.0])
+
+
+def test_forward_return_adds_dividends_that_go_ex_after_entry():
+    """除息让价格跌掉分红那么多，持有的人没亏：持有期跨过除息日的收益要加回来，当天才按
+    除息后的价买的不加。"""
+    dates = [datetime(2025, 1, 1) + timedelta(days=i) for i in range(4)]
+    prices = _prices(dates, [[100], [95], [95], [94]]).with_columns(
+        cash_dividend=pl.Series([0.0, 5.0, 0.0, 1.0])
+    )
+    np.testing.assert_allclose(_forward(prices, 1), [0, 0, 0, np.nan])
+    np.testing.assert_allclose(_forward(prices, 3), [0, np.nan, np.nan, np.nan])
 
 
 def test_panel_rejects_duplicate_bars():

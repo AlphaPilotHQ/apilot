@@ -66,8 +66,9 @@ def calculate_statistics(
 
     Args:
         df: 按时间升序的非空逐 bar 表，包含 datetime、balance、long 与 short（多头、
-            空头敞口，空头为负，权益 ≤ 0 时为空）、fees 与 funding（手续费与资金费对
-            权益的累计贡献，付出为负）、benchmark（等权持有池子的净值，起点 1）。
+            空头敞口，空头为负，权益 ≤ 0 时为空）、fees、funding 与 dividends（手续费、
+            资金费与分红对权益的累计贡献，付出为负）、benchmark（等权持有池子的净值，
+            起点 1）。
         capital: 正的初始权益。
         trades: 回测成交。
 
@@ -80,6 +81,7 @@ def calculate_statistics(
         "benchmark_return": df["benchmark"][-1] - 1,
         "fee_return": df["fees"][-1] / capital,
         "funding_return": df["funding"][-1] / capital,
+        "dividend_return": df["dividends"][-1] / capital,
         "avg_long_exposure": df["long"].mean(),
         "avg_short_exposure": df["short"].mean(),
         "monthly_returns": _monthly_returns(df, capital),

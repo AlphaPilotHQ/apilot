@@ -38,6 +38,7 @@ def market() -> pl.DataFrame:
                     "vwap": [None] * 720,
                     "funding_rate": np.zeros(720),
                     "binance_funding_rate": np.zeros(720),
+                    "cash_dividend": np.zeros(720),
                 }
             ).with_columns(pl.col("vwap").cast(pl.Float64))
         )
@@ -72,6 +73,7 @@ def test_labels_align_missing_hours_membership_and_exit_grid():
             "datetime": [START + timedelta(hours=i) for i in [0, 1, 3, 4]] * 2,
             "instrument_id": ["A"] * 4 + ["B"] * 4,
             "close": [10.0, 20.0, 30.0, 40.0, 100.0, 100.0, 100.0, 100.0],
+            "cash_dividend": 0.0,
         }
     ).sample(fraction=1, shuffle=True, seed=7)
     membership = ~((bars["instrument_id"] == "A") & (bars["datetime"] == START))

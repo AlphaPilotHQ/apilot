@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from apilot.constant import DEFAULT_WARMUP_BARS, MAX_LEVERAGE, InstrumentKind
-from apilot.datafeed.bars import FLOW_COLUMNS, FUNDING_COLUMNS, Panel
+from apilot.datafeed.bars import CASH_COLUMNS, FLOW_COLUMNS, Panel
 from apilot.factor.dsl import calculate_expressions, lookback
 from apilot.factor.expression import required_columns, validate_factors
 from apilot.factor.prediction import add_predictions
@@ -46,7 +46,8 @@ _POS_EPS: float = 1e-12
 # 交易所最小下单名义（Hyperliquid 全站 $10）。低于它的调仓单交易所必拒，只有全平豁免。
 MIN_ORDER_NOTIONAL: float = 10.0
 
-_LONG_ONLY = (f"-{InstrumentKind.SPOT}", f"-{InstrumentKind.STOCK}")
+STOCK_SUFFIX = f"-{InstrumentKind.STOCK}"
+_LONG_ONLY = (f"-{InstrumentKind.SPOT}", STOCK_SUFFIX)
 
 
 def floor_to(value: float, step: float) -> float:
@@ -151,8 +152,9 @@ class MarketGrid:
                 last[j] = self.panel.slot[row[-1, j]]
                 self.delist_slots.setdefault(int(last[j]), []).append(iid)
         self.present = (row >= 0) & (np.arange(len(self.dts))[:, None] <= last)
-        # 策略能读的列与实盘加载的一致：回测为结算总会加载资金费率，没有因子用到就不给读
-        hidden = {"datetime", "instrument_id", *FUNDING_COLUMNS}.difference(
+        # 策略能读的列与实盘加载的一致：回测为结算总会加载 CASH_COLUMNS，没有
+        # 因子用到就不给读
+        hidden = {"datetime", "instrument_id", *CASH_COLUMNS}.difference(
             required_columns(factors, models)
         )
         self._values = {
@@ -176,11 +178,16 @@ class MarketGrid:
         return values
 
     def benchmark(self, first: int) -> np.ndarray:
-        """等权只做多的基准净值。从 first 的收盘价建仓，每槽再平衡，不计交易成本和资金费。"""
+        """等权只做多的基准净值。从 first 的收盘价建仓，每槽再平衡，计分红，不计交易成本
+        和资金费。"""
         nav = np.ones(len(self.dts))
         if first >= len(nav) - 1:
             return nav
         close = self.read("close")
+        # 每单位的价值：收盘价加上这一槽分到的红
+        worth = self.panel.carried(self.frame["cash_dividend"].to_numpy(), flow=True)
+        np.nan_to_num(worth, copy=False)
+        worth += close
         # 每段按上一槽的成分算：当期涨跌算完才换成分
         held = self.present[first:-1]
         if self.universe:
@@ -191,7 +198,7 @@ class MarketGrid:
                 ]
             )
             held = held & members[first:-1]
-        growth = np.where(held, close[first + 1 :] / close[first:-1], np.nan)
+        growth = np.where(held, worth[first + 1 :] / close[first:-1], np.nan)
         # 退市后无报价的标的不计；没有任何成分的一段收益记 0。
         counted = np.isfinite(growth)
         steps = np.where(

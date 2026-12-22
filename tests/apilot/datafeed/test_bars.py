@@ -1082,6 +1082,9 @@ def test_us_hourly_bars_split_by_trading_day_and_keep_thin_hours(monkeypatch):
                 }
             )
         ),
+        "dividends/us.parquet": _parquet(
+            pl.DataFrame({"date": [jan5.date()], "symbol": ["AAA"], "dividend": [1.0]})
+        ),
     }
     span = (regular[0], jan5 + timedelta(hours=15))
     index = {
@@ -1094,12 +1097,16 @@ def test_us_hourly_bars_split_by_trading_day_and_keep_thin_hours(monkeypatch):
         store, "PublicStore", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
     )
 
-    aaa = load_bars(
-        ["AAA-USD-STOCK"],
-        Interval.HOUR,
-        start=jan4,
-        end_exclusive=jan5 + timedelta(days=1),
-    ).df
+    def load(start: datetime) -> pl.DataFrame:
+        return load_bars(
+            ["AAA-USD-STOCK"],
+            Interval.HOUR,
+            start=start,
+            end_exclusive=jan5 + timedelta(days=1),
+            columns=["cash_dividend"],
+        ).df
+
+    aaa = load(jan4)
     assert aaa["datetime"].to_list() == [
         *regular,
         after,
@@ -1108,6 +1115,86 @@ def test_us_hourly_bars_split_by_trading_day_and_keep_thin_hours(monkeypatch):
     ]
     assert aaa["close"].to_list() == [60.0] * 5
     assert aaa["volume"].to_list() == [20.0, 20.0, 20.0, 10.0, 10.0]
+    # 01-05 除息：盘后那根还是 01-04 的，记在盘前第一根上，只记一次
+    assert aaa["cash_dividend"].to_list() == [0.0, 0.0, 0.0, 0.5, 0.0]
+    # 窗口从哪开始都一样：01-05 的 UTC 零点在它开盘前，盘中开始的不再记一次
+    assert load(jan5)["cash_dividend"].to_list() == [0.0, 0.5, 0.0]
+    assert load(jan5 + timedelta(hours=15))["cash_dividend"].to_list() == [0.0]
+
+
+def test_dividends_reach_the_stock_but_not_its_perp(monkeypatch):
+    """分红按除息前的股数派：之后（含当天）拆过股的要除以比例，同一天的常规、特别分红合计，
+    除息日停牌的复牌那天收到，窗口之前和还没除息的不算。``xyz:AAA`` 读的是同一份美股行情，
+    但永续的持有人分不到红。"""
+    days = [datetime(2024, 1, d) for d in (2, 3, 4, 5)]
+    prices = {
+        # 01-04 停牌、01-05 一拆二
+        "AAA": (120.0, 120.0, None, 60.0),
+        **{c: (50.0,) * 4 for c in ("BBB", "CCC")},
+    }
+    raw = _us_hourly(
+        [
+            (day, coin, price)
+            for coin, row in prices.items()
+            for day, price in zip(days, row, strict=True)
+            if price is not None
+        ]
+    )
+    dividends = [
+        (datetime(2023, 12, 1), "AAA", 9.0),
+        (days[1], "AAA", 1.0),
+        (days[1], "AAA", 0.5),
+        (days[2], "AAA", 2.0),
+        (days[3], "AAA", 4.0),
+        (days[2], "BBB", 0.3),
+        (datetime(2024, 1, 30), "BBB", 9.0),
+    ]
+    objects = {
+        "kline/1d/us/2024.parquet": _parquet(raw),
+        "splits/us.parquet": _parquet(
+            pl.DataFrame(
+                {
+                    "date": [days[3].date()],
+                    "symbol": ["AAA"],
+                    "numerator": [2.0],
+                    "denominator": [1.0],
+                }
+            )
+        ),
+        "dividends/us.parquet": _parquet(
+            pl.DataFrame(
+                dividends, schema=["date", "symbol", "dividend"], orient="row"
+            ).cast({"date": pl.Date})
+        ),
+    }
+    coins = dict.fromkeys(prices, (days[0], days[-1]))
+    index = {
+        "kline/1d/us": _stock_series("kline/1d/us", Interval.DAILY, coins),
+        "kline/1d/xyz": Series(
+            "kline/1d/xyz", PERP, Interval.DAILY, "year", leverage={"xyz:AAA": 10}
+        ),
+    }
+    monkeypatch.setattr(store, "load_index", lambda reader: index)
+    monkeypatch.setattr(
+        store, "PublicStore", lambda: SimpleNamespace(get_bytes=objects.__getitem__)
+    )
+
+    def paid_from(start: datetime) -> dict[str, list[float | None]]:
+        loaded = load_bars(
+            ["AAA-USD-STOCK", "BBB-USD-STOCK", "xyz:AAA-USDC-PERP"],
+            Interval.DAILY,
+            start=start,
+            end_exclusive=days[-1] + timedelta(days=1),
+            columns=["cash_dividend"],
+        ).df
+        return dict(loaded.group_by("instrument_id").agg("cash_dividend").iter_rows())
+
+    paid = paid_from(days[0])
+    assert paid["AAA-USD-STOCK"] == pytest.approx([0, 0.75, 3.0])
+    assert paid["BBB-USD-STOCK"] == pytest.approx([0, 0, 0.3, 0])
+    assert paid["xyz:AAA-USDC-PERP"] == [None] * 3
+    # 窗口正好从除息日开始，首根照样有那天的
+    assert paid_from(days[1])["AAA-USD-STOCK"] == pytest.approx([0.75, 3.0])
 
 
 def test_xyz_perps_read_the_us_stock_bars_of_their_interval(monkeypatch):
