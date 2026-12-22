@@ -4,6 +4,20 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
+## 2026-12-23
+
+- **美股标的表 `profile/us`**：补上 8,158 个原来没有的代码，加一列证券类型 `securityType`（[#60](https://github.com/AlphaPilotHQ/apilot/issues/60)）。原来只有今天在市的和退市的基金，拿它当股票池会有幸存者偏差。
+  - 现在 `kline/1d/us` 里的每个代码都有一行，共 22,933 行。补的几乎都是退市的，`isActivelyTrading` 为假，例如推特（`TWTR`）、Celgene（`CELG`）。之后退市的也会留着。
+  - `securityType`：`stock` 股票、`etf` 基金（和 `isEtf` 一致，含 ETN）、`preferred` 优先股、`warrant` 权证、`unit` 单位、`right` 配股权、`debt` 债券。从代码后缀和名称认出来的，口径见[已知缺口和口径](DATA_KNOWN_ISSUES.zh-CN.md)。
+  - 补的里面有 3,934 只股票、398 只基金，其余多是 SPAC 的单位和权证。
+  - 原来标成基金的退市证券里，17 只其实是债券、权证或股票，改过来了，例如 `CTZ` 是 Qwest 的债券，`GSD` 是 Global Systems Dynamics 的股票。
+  - 名称主要取自网上存档的当年的 Nasdaq 代码目录，少数取自 SEC 和 Alpaca。568 个查不到，留空，其中 231 个类型也为空。
+  - `isEtf` 为假的不再等于今天在市的：只要在市的筛 `isActivelyTrading`，只要股票的筛 `securityType`。
+  - 内置股票池 `us_top1000` 重算后，2016 年以来有 3 天各多 1 只成分（都在 2019 年 1 月），其余不变。标普 500、纳斯达克 100 不受影响。
+  - 重新下载：需要，`profile/us`。
+- **美股代码和公司的对应表 `ciks/us`**：删掉 5 行，是把旧基金挂到了后来用同一个代码的公司上，例如 `FIG-202505` 是 Simplify 的一只 ETF，原来挂的是 Figma。另外 4 个是 `FIEE-202306`、`JAMF-202001`、`PPLC-202009`、`RTL-202005`。
+  - 重新下载：用到这 5 个代码的才需要，`ciks/us`，以及下一次例行更新后的 `fundamentals/1d/us`。
+
 ## 2026-12-22
 
 - **新增 A 股热度排名 `popularity/cn`**：东方财富个股人气榜，沪深每只股票每天的名次，列为 `date`、`symbol`、`eastmoney_rank`，1 是最热（[#49](https://github.com/AlphaPilotHQ/apilot/issues/49)）。
