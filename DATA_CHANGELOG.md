@@ -40,6 +40,8 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 ## 2026-12-21
 
+- **美股代码和公司的对应表 `ciks/us`**：补 Acorda Therapeutics（`ACOR-202404`，公司编号 `0001008848`）一行，2016-01-04 至 2024-04-11（[#44](https://github.com/AlphaPilotHQ/apilot/issues/44)）。它的报表原来就在 `financials/us` 里，只是对不上代码。
+  - 重新下载：用到它的需要，`ciks/us`，以及下一次例行更新按新表重算后的 `fundamentals/1d/us`。
 - **美股代码和公司的对应表 `ciks/us`、报表 `financials/us`、基本面 `fundamentals/1d/us`**：补上一批退市、被收购公司的对应关系和全部历史报表，改正一批挂错公司的（[#44](https://github.com/AlphaPilotHQ/apilot/issues/44)）。原来这些公司没有基本面，用基本面选股的历史回测选不到它们。
   - `ciks/us` 从 12,546 行变成 13,141 行。
     - 新增 580 个代码，都是后来退市、被收购或破产的公司，原来表里没有。例如 Celgene（`CELG`）、Allergan（`AGN`）、Red Hat（`RHT`）、E*Trade（`ETFC`）、Tiffany（`TIF`）、硅谷银行（`SIVBQ`）。
