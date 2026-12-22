@@ -47,6 +47,8 @@ The [file index](https://data.alphapilot.tech/index.json) lists paths and partit
 
 **Symbols and prices.** Raw price files use `coin` and contain unadjusted stock prices. `load_bars` returns `instrument_id` and adjusts prices using `splits/us` or `splits/cn`, excluding cash dividends. For A-shares, `splits/cn` also covers bonus shares and rights issues. Since shareholders pay for new shares in a rights issue, the ratio describes the price adjustment on the ex-rights date, not the increase in share count.
 
+**US tickers.** A company's history is generally filed under its latest ticker. `META` starts in 2016, when it still traded as `FB`; `FB` is now a different security. When a ticker has been reused, the earlier company's ticker carries the year and month it last traded, e.g. `RDUS-202208`. A few companies' histories are split across several tickers; see [known issues](../DATA_KNOWN_ISSUES.zh-CN.md) (in Chinese).
+
 **Time.** For indices, Treasury yields, fundamentals and other supplemental series, `datetime` marks when a row becomes usable. The observation date is in `trade_date` or `end_date`. In the raw US financials table (`financials/us`), filter by filing time (`available`), not just the reporting period end (`end`).
 
 **Local cache.** Files are cached in `~/.cache/apilot`. Each read checks with the server and downloads only changed files. Set `APILOT_CACHE_DIR` to move the cache or set it to an empty string to disable caching.
