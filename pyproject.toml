@@ -26,8 +26,6 @@ dependencies = [
     "polars>=1.38.1,<2",
     "numpy>=2.4.2",
     "requests>=2.33.0",
-    # 采集器写行情桶用；读走公开地址，不用它
-    "boto3>=1.42.0",
 ]
 
 [project.urls]
