@@ -67,7 +67,7 @@ class TestRebalanceEndToEnd:
     """目标组合按 signal close 原子生效的端到端合同。"""
 
     SYM = "AAA-USDC-PERP"
-    LEVERAGE: ClassVar = {SYM_A: 3, SPOT_A: 1, AAPL: 20, LLY: 1, "AAA-USD-STOCK": 1}
+    LEVERAGE: ClassVar = {SYM_A: 3, SPOT_A: 1, AAPL: 20, LLY: 1, "AAA-CNY-STOCK": 1}
 
     @pytest.mark.parametrize(
         ("weights", "match"),
@@ -80,8 +80,8 @@ class TestRebalanceEndToEnd:
             ({AAPL: 5.5}, "more than 5"),
             # 现货借不到币，实盘做不了空
             ({SPOT_A: -0.5}, "long only"),
-            # 股票也没有可借的券
-            ({"AAA-USD-STOCK": -0.5}, "long only"),
+            # A 股也没有可借的券
+            ({"AAA-CNY-STOCK": -0.5}, "long only"),
             ({SYM_A: float("nan")}, "finite"),
         ],
     )

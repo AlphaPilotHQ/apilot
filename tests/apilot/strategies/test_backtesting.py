@@ -321,9 +321,10 @@ class TestFundingSettlement:
         assert engine.stats["fee_return"] == pytest.approx(-fee / 10_000.0)
 
 
-def test_stock_holder_receives_dividends_that_go_ex_after_buying(run_backtest):
-    """每天除息 5、价格跌 5：买入当天除息的那笔不归买的人，之后的归；权益和基准都不因除息
-    变少，也不记成资金费。"""
+@pytest.mark.parametrize("weight", [1.0, -2.0])
+def test_stock_holder_receives_dividends_that_go_ex_after_buying(run_backtest, weight):
+    """每天除息 5、价格跌 5：买入当天除息的那笔不归买的人，之后的归，空头照付；权益和基准都不因
+    除息变化，也不记成资金费。"""
     stock = "AAA-USD-STOCK"
     df = pl.DataFrame(
         {
@@ -337,16 +338,18 @@ def test_stock_holder_receives_dividends_that_go_ex_after_buying(run_backtest):
     class Hold(Strategy):
         def on_data(self, bars: dict[str, BarData]) -> None:
             if self.get_pos(stock) == 0:
-                self.rebalance({stock: 1.0})
+                self.rebalance({stock: weight})
 
     engine = run_backtest(
-        df, Interval.DAILY, Hold, leverage={stock: 1}, friction_rate=0.0
+        df, Interval.DAILY, Hold, leverage={stock: 5}, friction_rate=0.0
     )
 
-    # 100 股，两次各收 500
-    assert engine.daily_df["dividends"].to_list() == pytest.approx([0, 500, 1000])
+    # 每 1 倍 100 股，两次各收 500
+    assert engine.daily_df["dividends"].to_list() == pytest.approx(
+        [0, 500 * weight, 1000 * weight]
+    )
     assert engine.daily_df["balance"].to_list() == pytest.approx([10_000.0] * 3)
-    assert engine.stats["dividend_return"] == pytest.approx(0.1)
+    assert engine.stats["dividend_return"] == pytest.approx(0.1 * weight)
     assert engine.stats["funding_return"] == 0.0
     # 基准每天再平衡：(95 + 5) / 100，再 (90 + 5) / 95
     assert engine.daily_df["benchmark"].to_list() == pytest.approx([1, 1, 1])

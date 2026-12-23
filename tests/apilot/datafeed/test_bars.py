@@ -935,6 +935,9 @@ def test_live_runs_trade_the_xyz_perp_of_a_us_stock() -> None:
         coins=dict.fromkeys(("AAPL", "MSFT", "SPY"), (START, END)),
     )
     index = bars.load_index({xyz.path: xyz, stocks.path: stocks})
+    # 回测里美股不受挂牌约束，xyz 按挂牌的来
+    assert index[stocks.path].leverage == dict.fromkeys(stocks.coins, 5)
+    assert index[xyz.path].leverage == xyz.leverage
     assert bars.to_hyperliquid(["AAPL-USD-STOCK", "SPY-USD-STOCK"], index) == [
         "xyz:AAPL-USDC-PERP",
         "xyz:SP500-USDC-PERP",

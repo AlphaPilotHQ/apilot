@@ -47,7 +47,8 @@ _POS_EPS: float = 1e-12
 MIN_ORDER_NOTIONAL: float = 10.0
 
 STOCK_SUFFIX = f"-{InstrumentKind.STOCK}"
-_LONG_ONLY = (f"-{InstrumentKind.SPOT}", STOCK_SUFFIX)
+#: A 股融券受限，是市场本身的规则；美股可以做空，实盘换成 xyz 永续
+_LONG_ONLY = (f"-{InstrumentKind.SPOT}", f"-CNY{STOCK_SUFFIX}")
 
 
 def floor_to(value: float, step: float) -> float:
@@ -292,7 +293,7 @@ class BarContext:
         """校验并收下完整目标权重，回调结束后由回测或实盘换成仓位。
 
         Raises:
-            ValueError: 权重非有限数；做空现货或股票；总仓位超过 ``MAX_LEVERAGE`` 倍权益；
+            ValueError: 权重非有限数；做空现货或 A 股；总仓位超过 ``MAX_LEVERAGE`` 倍权益；
                 同一次 on_data 内第二次调用。
         """
         targets: dict[str, float] = {}
@@ -304,7 +305,7 @@ class BarContext:
                 )
             if w < 0 and instrument_id.endswith(_LONG_ONLY):
                 raise ValueError(
-                    f"spot and stocks are long only: {instrument_id}={w!r}"
+                    f"spot and A-shares are long only: {instrument_id}={w!r}"
                 )
             targets[instrument_id] = w
         gross = sum(abs(w) for w in targets.values())

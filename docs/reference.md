@@ -5,7 +5,7 @@
 ## Strategies
 
 - `on_data` receives bars for one timestamp. For a dynamic universe such as `sp500`, it receives only that day's constituents.
-- Call `rebalance` at most once per `on_data` with the target weights for the entire portfolio. A weight is notional divided by equity. Negative weights mean short positions; stocks and spot are long only. Omitted positions are closed. Skip the call to leave positions unchanged.
+- Call `rebalance` at most once per `on_data` with the target weights for the entire portfolio. A weight is notional divided by equity. Negative weights mean short positions; spot and mainland China stocks are long only. Omitted positions are closed. Skip the call to leave positions unchanged.
 - In backtests and live trading, the strategy source runs from scratch on every bar. State on `self`, the class or the module does not persist. Use `self.get_pos(instrument_id)` for the net position and `self.get_values(name, n, instrument_id)` for the last n values.
 
 ## Factors
@@ -20,8 +20,9 @@ Operators: `delay`, `delta`, `mean`, `std`, `sum`, `min`, `max`, `product`, `qua
 
 - Orders fill at the signal bar's close. Every fill pays `friction_rate` of its notional (default `0.0003`, one side) for fees and slippage together; set it to your real cost.
 - Perpetuals pay or receive funding every bar: the bar's mean hourly `funding_rate` times the hours held. Longs pay when it is positive.
-- Stocks receive the cash dividend, before tax, on the bar they go ex; a stock bought on that bar does not. `xyz:` perpetuals have no dividends. The benchmark, factor test returns and model labels include dividends too.
-- Gross exposure is capped at 5× equity, and each leg posts notional ÷ its leverage as margin. A leg at 1× is closed once its margin is lost. Perpetuals above 1× share one cross margin and are all closed when equity falls below maintenance (notional ÷ (2 × leverage)). Only the close is checked.
+- Stocks receive the cash dividend, before tax, on the bar they go ex; a stock bought on that bar does not. Shorts pay it. `xyz:` perpetuals have no dividends. The benchmark, factor test returns and model labels include dividends too.
+- US stocks (`-USD-STOCK`) are research data with no venue limits: leverage up to 5×, short positions, no borrow cost. A live run trades the `xyz:` perpetual at the leverage of its listing, often 1×, and scales down what does not fit.
+- Gross exposure is capped at 5× equity, and each leg posts notional ÷ its leverage as margin. A leg at 1× is closed once its margin is lost. Legs above 1× share one cross margin and are all closed when equity falls below maintenance (notional ÷ (2 × leverage)). Only the close is checked.
 - Trades smaller than $10 are skipped, as Hyperliquid rejects them; closing a position to zero always goes through.
 - Factors and `get_values` can look back at most 366 bars, the history live trading loads.
 
@@ -38,7 +39,7 @@ A backtest reads a `Bars` table: one row per instrument per bar.
 | `binance_funding_rate` | Binance funding, sum within the bar; null where there is none |
 | `cash_dividend` | Cash dividend per share that goes ex on this bar, on the same share basis as `close`; null where there is none |
 
-Both funding columns and `cash_dividend` must be there, even if all null. Wrap the table in `Bars(df, delisted_at={}, leverage=leverage)`, where `leverage` maps each instrument ID to its leverage (1 for spot and stocks). Use these bars instead of `load_backtest_bars(...)` in the [S&P 500 example](../examples/survivorship_bias.py).
+Both funding columns and `cash_dividend` must be there, even if all null. Wrap the table in `Bars(df, delisted_at={}, leverage=leverage)`, where `leverage` maps each instrument ID to its leverage (1 for spot and mainland China stocks). Use these bars instead of `load_backtest_bars(...)` in the [S&P 500 example](../examples/survivorship_bias.py).
 
 ## Data
 

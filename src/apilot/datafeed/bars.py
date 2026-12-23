@@ -47,7 +47,7 @@ from operator import or_
 import numpy as np
 import polars as pl
 
-from apilot.constant import InstrumentKind, Interval
+from apilot.constant import MAX_LEVERAGE, InstrumentKind, Interval
 from apilot.datafeed import store
 from apilot.datafeed.universe import (
     CN_STOCKS,
@@ -519,15 +519,19 @@ def load_index(full: dict[str, store.Series] | None = None) -> dict[str, store.S
     行，美股的日线、小时线各给它一条（``XYZ_ROWS``）：``coins`` 按它的挂牌表补上，起止是
     那条里同名代码的，那条里没有的代码不给。
 
+    美股是综合数据，不受交易所约束，杠杆给平台上限。桶里留着 1：0.6.0 也读它，又不许做空股票。
+
     Args:
         full: 已读取的 index；省略时从桶里读。
     """
     if full is None:
         full = store.load_index(store.PublicStore())
     index = {p: s for p, s in full.items() if s.venue != _SOURCE_ONLY}
-    if xyz := index.get(XYZ_PERPS):
-        for path, source in XYZ_ROWS.items():
-            if stocks := index.get(source):
+    for path, source in XYZ_ROWS.items():
+        if stocks := index.get(source):
+            leverage = dict.fromkeys(stocks.coins, MAX_LEVERAGE)
+            index[source] = replace(stocks, leverage=leverage)
+            if xyz := full.get(XYZ_PERPS):
                 index[path] = replace(
                     xyz,
                     path=path,

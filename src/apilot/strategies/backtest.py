@@ -119,7 +119,7 @@ class BacktestEngine:
         if unlevered := sorted(set(grid.instrument_ids) - grid.leverage.keys()):
             raise ValueError(
                 f"no leverage for {', '.join(unlevered)}: give Bars "
-                "leverage={instrument_id: ...}, 1 for spot and stocks"
+                "leverage={instrument_id: ...}, 1 for spot and A-shares"
             )
         self.grid = grid
         self.strategy = strategy
@@ -286,7 +286,7 @@ class BacktestEngine:
         """钱不够的仓位按 ``prices`` 强平；各仓的钱各管各的，互不兜底也互不牵连。
 
         杠杆 1 的腿各是一个小账户：钱亏完（空头涨到上次调仓时的两倍）就平掉，亏损封顶在
-        押的钱。全仓仓位是杠杆大于 1 的永续，合用一份钱：不够维持保证金（名义 /
+        押的钱。全仓仓位是杠杆大于 1 的腿，合用一份钱：不够维持保证金（名义 /
         (2 × 杠杆)）就全部平掉，平完剩下的留在账户里。亏穿的部分由交易所承担。只看
         close：bar 内碰过强平线、收盘又回来的不算。
         """
