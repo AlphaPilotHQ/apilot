@@ -14,19 +14,12 @@ from apilot.constant import DEFAULT_WARMUP_BARS, MAX_LEVERAGE, Interval, Side
 from apilot.datafeed.bars import (
     Bars,
     bars_span,
+    composite_id,
     floor_time,
-    hyperliquid_coin,
     load_bars,
     to_hyperliquid,
 )
-from apilot.datafeed.universe import (
-    RESEARCH_SUFFIX,
-    UNIVERSES,
-    US_STOCK_MARKET,
-    US_STOCKS,
-    Universe,
-    xyz_stock,
-)
+from apilot.datafeed.universe import UNIVERSES, Universe
 from apilot.factor.expression import required_columns
 from apilot.gateway.hyperliquid import Hyperliquid
 from apilot.models import Market
@@ -109,7 +102,15 @@ def run_live(
         bars, leverage={iid: market.leverage for iid, market in markets.items()}
     )
     # 进出策略的 id 都换成回测里的：策略代码会按 id 读 bar、调仓
-    names = _strategy_ids(requested, instruments, bars)
+    if requested[0] not in UNIVERSES:
+        names = dict(zip(instruments, requested, strict=True))
+    elif UNIVERSES[requested[0]].live:
+        names = {
+            iid: composite_id(markets[iid].instrument.base)
+            for iid in bars.frame["instrument_id"].unique()
+        }
+    else:
+        names = {}
 
     def rename(ids: Mapping[str, float] | None) -> dict[str, float]:
         return {names.get(iid, iid): v for iid, v in (ids or {}).items()}
@@ -139,31 +140,6 @@ def run_live(
         ],
         "pos_data": {traded.get(i, i): q for i, q in result["pos_data"].items()},
         "members": [traded.get(i, i) for i in result["members"]],
-    }
-
-
-def _strategy_ids(
-    requested: list[str], instruments: list[str], bars: Bars
-) -> dict[str, str]:
-    """Hyperliquid 的 id → 策略代码里的 id：实盘换了池的每个成分、点名的每个换了的标的。"""
-    if requested[0] not in UNIVERSES:
-        return {
-            hl: name
-            for name, hl in zip(requested, instruments, strict=True)
-            if name != hl
-        }
-    pool = UNIVERSES[requested[0]]
-    if pool.live is None:
-        return {}
-    ids = bars.frame["instrument_id"].unique()
-    if pool.series == US_STOCKS:
-        # xyz:AAPL-USDC-PERP → AAPL-USD-STOCK
-        return {
-            iid: US_STOCK_MARKET.instrument(xyz_stock(iid.rsplit("-", 2)[0])[0]).id
-            for iid in ids
-        }
-    return {
-        iid: hyperliquid_coin(iid.split("-")[0])[0] + RESEARCH_SUFFIX for iid in ids
     }
 
 

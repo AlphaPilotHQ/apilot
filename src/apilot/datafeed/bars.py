@@ -52,7 +52,8 @@ from apilot.datafeed import store
 from apilot.datafeed.universe import (
     CN_STOCKS,
     HYPERLIQUID_PERPS,
-    RESEARCH_SUFFIX,
+    RESEARCH_MARKET,
+    US_STOCK_MARKET,
     US_STOCKS,
     XYZ_PERPS,
     Universe,
@@ -457,14 +458,21 @@ def hyperliquid_coin(name: str) -> tuple[str, int]:
     return (name[1:], 1000) if name.startswith("k") else (name, 1)
 
 
+def composite_id(coin: str) -> str:
+    """Hyperliquid 永续的 coin → 它读的综合标的：``kPEPE`` → ``PEPE-USD-PERP``，
+    ``xyz:SP500`` → ``SPY-USD-STOCK``。"""
+    if coin.startswith("xyz:"):
+        return US_STOCK_MARKET.instrument(xyz_stock(coin)[0]).id
+    return RESEARCH_MARKET.instrument(hyperliquid_coin(coin)[0]).id
+
+
 def to_hyperliquid(
     instruments: list[str], index: Mapping[str, store.Series] | None = None
 ) -> list[str]:
     """实盘在 Hyperliquid 交易的标的：池换成它实盘用的池（``all_top80pct`` →
-    ``top80pct``，``us_top1000`` → ``xyz``），综合标的换成同一个币在 Hyperliquid 的永续
-    （``PEPE-USD-PERP`` → ``kPEPE-USDC-PERP``），美股换成 xyz 上以它为标的的永续
-    （``AAPL-USD-STOCK`` → ``xyz:AAPL-USDC-PERP``），其余原样。标的一一对应；几个池换成
-    同一个的只留一个（``sp500``、``us_top1000`` → ``xyz``）。
+    ``top80pct``，``us_top1000`` → ``xyz``），综合标的和美股换成读它行情的永续
+    （``composite_id``），其余原样。标的一一对应；几个池换成同一个的只留一个
+    （``sp500``、``us_top1000`` → ``xyz``）。
 
     换的前后读的是同一份行情，只差合约单位；池的成分按各自的成交额排名，不一样。
 
@@ -475,43 +483,35 @@ def to_hyperliquid(
     Raises:
         LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续（A 股和 A 股的池都
             没有），或池已经删掉；参数是它的 id 或池名。
-        ValueError: 同 ``pools_of``。
+        ValueError: 同 ``pools_of``；或有标的换成了同一个永续：一个合约只有一个净仓，
+            分不出两条腿。
     """
     if pools := pools_of(instruments):
         if pools[0].series == CN_STOCKS:
             raise LookupError(instruments[0])
         traded = [p.live or i for p, i in zip(pools, instruments, strict=True)]
         return list(dict.fromkeys(traded))
-    stock = f"-{InstrumentKind.STOCK}"
+    composite = (RESEARCH_MARKET.instrument("").id, f"-{InstrumentKind.STOCK}")
     listed: dict[str, str] = {}
-    if any(is_research(i) for i in instruments):
+    if any(i.endswith(composite) for i in instruments):
         index = index or load_index()
-        perps = index[HYPERLIQUID_PERPS]
-        listed |= {
-            hyperliquid_coin(coin)[0] + RESEARCH_SUFFIX: perps.market.instrument(
-                coin
-            ).id
-            for coin in perps.coins
+        listed = {
+            composite_id(coin): iid
+            for perps in index.values()
+            if perps.path in (HYPERLIQUID_PERPS, XYZ_PERPS)
+            for iid, coin in perps.instrument_ids.items()
             if coin not in perps.delisted
         }
-    if any(i.endswith(stock) for i in instruments):
-        index = index or load_index()
-        xyz, stocks = index[XYZ_PERPS], index[US_STOCKS]
-        listed |= {
-            stocks.market.instrument(xyz_stock(c)[0]).id: xyz.market.instrument(c).id
-            for c in xyz.coins
-        }
-    mapped = []
-    for instrument in instruments:
-        if "-" not in instrument:  # 标的 id 都带 -，不带的是已经删掉的池
-            raise LookupError(instrument)
-        if instrument.endswith(stock) or is_research(instrument):
-            if instrument not in listed:
-                raise LookupError(instrument)
-            mapped.append(listed[instrument])
-        else:
-            mapped.append(instrument)
-    return mapped
+    for i in instruments:
+        # 标的 id 都带 -，不带的是已经删掉的池
+        if "-" not in i or (i.endswith(composite) and i not in listed):
+            raise LookupError(i)
+    traded = [listed.get(i, i) for i in instruments]
+    if same := [
+        i for i, t in zip(instruments, traded, strict=True) if traded.count(t) > 1
+    ]:
+        raise ValueError(f"{', '.join(same)} trade the same Hyperliquid contract")
+    return traded
 
 
 def load_index(full: dict[str, store.Series] | None = None) -> dict[str, store.Series]:

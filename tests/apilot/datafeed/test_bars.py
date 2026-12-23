@@ -915,6 +915,9 @@ def test_live_runs_trade_the_hyperliquid_counterparts_of_composite_data() -> Non
     for gone in ("FTT-USD-PERP", "CVX-USD-PERP", "csi300", "us_top500"):
         with pytest.raises(LookupError, match=gone):
             bars.to_hyperliquid([gone], index)
+    # 同一个币的综合标的和永续是同一个合约，放行的话其中一条腿会悄悄丢掉
+    with pytest.raises(ValueError, match="BTC-USD-PERP, BTC-USDC-PERP trade the same"):
+        bars.to_hyperliquid(["BTC-USD-PERP", "ETH-USDC-PERP", "BTC-USDC-PERP"], index)
 
 
 def test_live_runs_trade_the_xyz_perp_of_a_us_stock() -> None:
