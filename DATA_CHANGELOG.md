@@ -9,9 +9,10 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 - **美股标的表 `profile/us`**：补上 8,158 个原来没有的代码，加一列证券类型 `securityType`（[#60](https://github.com/AlphaPilotHQ/apilot/issues/60)）。原来只有今天在市的和退市的基金，拿它当股票池会有幸存者偏差。
   - 现在 `kline/1d/us` 里的每个代码都有一行，共 22,933 行。补的几乎都是退市的，`isActivelyTrading` 为假，例如推特（`TWTR`）、Celgene（`CELG`）。之后退市的也会留着。
   - `securityType`：`stock` 股票、`etf` 基金（和 `isEtf` 一致，含 ETN）、`preferred` 优先股、`warrant` 权证、`unit` 单位、`right` 配股权、`debt` 债券。从代码后缀和名称认出来的，口径见[已知缺口和口径](DATA_KNOWN_ISSUES.zh-CN.md)。
-  - 补的里面有 3,934 只股票、398 只基金，其余多是 SPAC 的单位和权证。
+  - 补的里面有 3,969 只股票、475 只基金，其余多是 SPAC 的单位和权证。
   - 原来标成基金的退市证券里，17 只其实是债券、权证或股票，改过来了，例如 `CTZ` 是 Qwest 的债券，`GSD` 是 Global Systems Dynamics 的股票。
-  - 名称主要取自网上存档的当年的 Nasdaq 代码目录，少数取自 SEC 和 Alpaca。568 个查不到，留空，其中 231 个类型也为空。
+  - 名称主要取自网上存档的当年的 Nasdaq 代码目录，少数取自 SEC、Alpaca 和发行人公告。362 个没有名称，其中 113 个类型也为空，见[已知缺口和口径](DATA_KNOWN_ISSUES.zh-CN.md)。
+  - UTC 03:20 又补了 206 个名称，这之前下载的要重新下载：35 只股票原来类型为空，只筛 `stock` 会漏掉，例如破产的 Yellow（`YELLQ`）；77 只基金原来 `isEtf` 为假。
   - `isEtf` 为假的不再等于今天在市的：只要在市的筛 `isActivelyTrading`，只要股票的筛 `securityType`。
   - 内置股票池 `us_top1000` 重算后，2016 年以来有 3 天各多 1 只成分（都在 2019 年 1 月），其余不变。标普 500、纳斯达克 100 不受影响。
   - 重新下载：需要，`profile/us`。
