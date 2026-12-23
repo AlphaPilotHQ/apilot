@@ -521,14 +521,13 @@ class Hyperliquid:
     # --- Gateway 契约：订单（EIP-712 L1 签名由官方 SDK 负责） ---
 
     def _market_protect_price(
-        self, listing: _Listing, is_buy: bool, slippage: Decimal
+        self, listing: _Listing, is_buy: bool, slippage: Decimal, mid: Decimal | None
     ) -> Decimal:
-        """市价单价源：拉最新 mid，按 ±slippage 算 IOC 保护价。"""
+        """中间价按 ±slippage 算 IOC 保护价。"""
         if not 0 < slippage < 1:
             raise OrderNotSentError(
                 self.venue + f" slippage must be a fraction in (0, 1), got {slippage}"
             )
-        mid = self.mids([listing.instrument.id]).get(listing.instrument.id)
         if mid is None:
             raise OrderNotSentError(
                 f"{self.venue} no mid price for {listing.instrument.id}"
@@ -536,15 +535,20 @@ class Hyperliquid:
         return mid * (1 + slippage) if is_buy else mid * (1 - slippage)
 
     def create_order(
-        self, agent_key: str, request: models.OrderRequest
+        self, agent_key: str, request: models.OrderRequest, mid: Decimal | None
     ) -> models.OrderData:
         """用代理私钥下 IOC 市价单，盘口不留挂单。发出前的失败抛 ``OrderNotSentError``
         （肯定没成交）；发出后交易所拒绝返回 ``REJECTED`` 回执；发出后网络异常原样上抛，
-        是否成交要按 cloid 再查。"""
+        是否成交要按 cloid 再查。
+
+        Args:
+            mid: 这个标的刚读到的中间价，保护价按它算；一批单用 :meth:`mids` 读一次。
+                交易所没给价时传 None，这张单不发。
+        """
         listing = self._listing(request.instrument_id)
         is_buy = request.side is Side.BUY
         px = self._format_price(
-            listing, self._market_protect_price(listing, is_buy, request.slippage)
+            listing, self._market_protect_price(listing, is_buy, request.slippage, mid)
         )
         sz = self._format_size(listing, request.quantity)
         if Decimal(sz) == 0:

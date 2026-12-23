@@ -1,4 +1,3 @@
-import json
 import time
 from decimal import Decimal
 
@@ -262,13 +261,10 @@ class TestTransport:
     def test_exchange_request_is_never_resent(self):
         """回执不明时重发会因 nonce 已用被拒，而第一次可能已经成交：只发一次，交给 cloid 核实。"""
         hl = _perp_exchange()
-        hl.session = _Session(_response(200, json.dumps(MIDS)), requests.Timeout())
+        hl.session = _Session(requests.Timeout())
         with pytest.raises(OperationFailedError):
-            hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"))
-        assert hl.session.urls == [
-            "https://api.hyperliquid.xyz/info",
-            "https://api.hyperliquid.xyz/exchange",
-        ]
+            hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"), MID)
+        assert hl.session.urls == ["https://api.hyperliquid.xyz/exchange"]
 
     def test_client_error_is_not_resent(self, hl):
         hl.session = _Session(_response(422, "Failed to deserialize the JSON body"))
@@ -498,7 +494,7 @@ PERP_ID = "ETH-USDC-PERP"
 SPOT_ID = "ETH-USDC-SPOT"
 XYZ_ID = "xyz:TSLA-USDC-PERP"
 
-MIDS = {"ETH": "3500.0"}
+MID = Decimal("3500")
 ORDER_OK_FILLED = {
     "status": "ok",
     "response": {
@@ -535,8 +531,8 @@ def _order(
     )
 
 
-def _make_trading_exchange(response=None, *, builder=None, mids=MIDS):
-    """返回 (gateway, cap)：allMids 回放 mids；其余请求的 body/url 存进 cap，并回放 response。
+def _make_trading_exchange(response=None, *, builder=None):
+    """返回 (gateway, cap)：请求的 body/url 存进 cap，并回放 response。
 
     Args:
         response: 交易所回包。不传即声明"本用例应在本地校验阶段被拦下"，
@@ -546,8 +542,6 @@ def _make_trading_exchange(response=None, *, builder=None, mids=MIDS):
     cap = {}
 
     def mock_fetch(url, body):
-        if body.get("type") == "allMids":
-            return mids
         assert response is not None, f"本地校验应先拦下，不该发出请求：{url}"
         cap["body"] = body
         cap["url"] = url
@@ -560,7 +554,7 @@ def _make_trading_exchange(response=None, *, builder=None, mids=MIDS):
 class TestCreateOrder:
     def test_filled_response_is_traded_receipt(self):
         hl, cap = _make_trading_exchange(ORDER_OK_FILLED)
-        order = hl.create_order(AGENT_KEY, _order(PERP_ID, Side.SELL, "0.1"))
+        order = hl.create_order(AGENT_KEY, _order(PERP_ID, Side.SELL, "0.1"), MID)
         assert order.venue_order_id == "778"
         assert order.status is Status.ALLTRADED
         assert order.filled == Decimal("0.1")
@@ -570,18 +564,17 @@ class TestCreateOrder:
 
     def test_ioc_protect_price_from_mid_and_slippage(self):
         hl, cap = _make_trading_exchange(ORDER_OK_FILLED)
-        hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"))
+        hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"), MID)
         order = cap["body"]["action"]["orders"][0]
         assert order["p"] == "3535"  # 3500 * 1.01
         assert order["t"] == {"limit": {"tif": "Ioc"}}
-        hl.create_order(AGENT_KEY, _order(PERP_ID, Side.SELL, "0.1"))
+        hl.create_order(AGENT_KEY, _order(PERP_ID, Side.SELL, "0.1"), MID)
         assert cap["body"]["action"]["orders"][0]["p"] == "3465"
 
-    def test_coin_not_in_all_mids_is_not_sent(self):
-        # allMids 响应中缺少该 coin → 取不到 mid 价格 → 应拒绝而非以 None 价下单
-        hl, _ = _make_trading_exchange(mids={})
+    def test_order_without_mid_is_not_sent(self):
+        hl, _ = _make_trading_exchange()
         with pytest.raises(OrderNotSentError, match="no mid price"):
-            hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"))
+            hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"), None)
 
     def test_signature_covers_expires_after_of_request_timeout(self):
         """超时之后才到交易所的请求要作废；签名不含 expiresAfter，交易所会认成别的签名者。"""
@@ -589,7 +582,7 @@ class TestCreateOrder:
         from hyperliquid.utils.signing import recover_agent_or_user_from_l1_action
 
         hl, cap = _make_trading_exchange(ORDER_OK_FILLED)
-        hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"))
+        hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"), MID)
         body = cap["body"]
         assert body["expiresAfter"] == body["nonce"] + 10_000
         signer = recover_agent_or_user_from_l1_action(
@@ -605,17 +598,17 @@ class TestCreateOrder:
     def test_builder_fee_comes_from_gateway(self):
         builder = {"b": "0x" + "b" * 40, "f": 100}
         hl, cap = _make_trading_exchange(ORDER_OK_FILLED, builder=builder)
-        hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"))
+        hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"), MID)
         assert cap["body"]["action"]["builder"] == builder
 
         plain, cap = _make_trading_exchange(ORDER_OK_FILLED)
-        plain.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"))
+        plain.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"), MID)
         assert "builder" not in cap["body"]["action"]
 
     def test_error_status_returns_rejected_order(self):
         # 交易所逐单拒绝是订单的一种终态，不是请求失败：带原因返回，不抛异常
         hl, _ = _make_trading_exchange(ORDER_ERR)
-        order = hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"))
+        order = hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"), MID)
         assert order.status is Status.REJECTED
         assert order.venue_order_id is None
         assert order.filled == 0
@@ -626,7 +619,7 @@ class TestCreateOrder:
         hl, _ = _make_trading_exchange(
             {"status": "err", "response": "User or API Wallet 0xabc does not exist."}
         )
-        order = hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"))
+        order = hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"), MID)
         assert order.status is Status.REJECTED
         assert "does not exist" in order.reason
 
@@ -636,7 +629,7 @@ class TestCreateOrder:
             {"status": "ok", "response": {"type": "order", "data": {"statuses": [{}]}}}
         )
         with pytest.raises(ExchangeError, match="unexpected order status"):
-            hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"))
+            hl.create_order(AGENT_KEY, _order(PERP_ID, Side.BUY, "0.1"), MID)
 
 
 class TestCreateOrderNotSent:
@@ -654,7 +647,7 @@ class TestCreateOrderNotSent:
     def test_invalid_request(self, order, match):
         hl, _ = _make_trading_exchange()
         with pytest.raises(OrderNotSentError, match=match):
-            hl.create_order(AGENT_KEY, order)
+            hl.create_order(AGENT_KEY, order, MID)
 
 
 class TestUpdateLeverage:
