@@ -48,10 +48,12 @@ The [file index](https://data.alphapilot.tech/index.json) lists paths and partit
 - Partitioned: `https://data.alphapilot.tech/{path}/{period}.parquet`, e.g. [US daily prices for 2025](https://data.alphapilot.tech/kline/1d/us/2025.parquet).
 - Unpartitioned: `https://data.alphapilot.tech/{path}.parquet`, e.g. [US stock splits](https://data.alphapilot.tech/splits/us.parquet).
 
-**Symbols and prices.** Raw price files use `coin` and contain unadjusted stock prices. `load_bars` returns `instrument_id` and adjusts prices using `splits/us` or `splits/cn`. Cash dividends are not folded into prices; pass `columns=["cash_dividend"]` to get them as a separate column. For A-shares, `splits/cn` also covers bonus shares and rights issues. Since shareholders pay for new shares in a rights issue, the ratio describes the price adjustment on the ex-rights date, not the increase in share count.
+**Symbols and prices.** Raw price files use `coin` and contain unadjusted stock prices. `load_bars` returns `instrument_id` and adjusts prices using `splits/us` or `splits/cn`. Cash dividends are not folded into prices; pass `columns=["cash_dividend"]` to get them as a separate column. For A-shares, `splits/cn` also covers bonus shares and rights issues. Since shareholders pay for new shares in a rights issue, the ratio describes the price adjustment on the ex-rights date, not the increase in share count. A-shares have no daily bar on days when they are suspended or do not trade.
 
 **US tickers.** A company's history is generally filed under its latest ticker. `META` starts in 2016, when it still traded as `FB`; `FB` is now a different security. When a ticker has been reused, the earlier company's ticker carries the year and month it last traded, e.g. `RDUS-202208`. A few companies' histories are split across several tickers; see [known issues](../DATA_KNOWN_ISSUES.zh-CN.md) (in Chinese).
 
 **Time.** For indices, Treasury yields, fundamentals and other supplemental series, `datetime` marks when a row becomes usable. The observation date is in `trade_date` or `end_date`. In the raw US financials table (`financials/us`), filter by filing time (`available`), not just the reporting period end (`end`).
+
+**A-share financials.** In the raw table (`financials/cn`), income statement and cash flow figures are year-to-date, not single-quarter: revenue in a Q3 report covers January through September. For a single quarter, subtract the previous period of the same year.
 
 **Local cache.** Files are cached in `~/.cache/apilot`. Each read checks with the server and downloads only changed files. Set `APILOT_CACHE_DIR` to move the cache or set it to an empty string to disable caching.

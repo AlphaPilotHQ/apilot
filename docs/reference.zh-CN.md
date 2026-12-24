@@ -50,10 +50,12 @@
 - 分区文件：`https://data.alphapilot.tech/{path}/{period}.parquet`，如 [2025 年美股日线](https://data.alphapilot.tech/kline/1d/us/2025.parquet)。
 - 不分区的表：`https://data.alphapilot.tech/{path}.parquet`，如 [美股拆股记录](https://data.alphapilot.tech/splits/us.parquet)。
 
-**标的与价格。** 原始行情文件用 `coin` 标识标的，股票价格未复权。`load_bars` 返回 `instrument_id`，按 `splits/us` 或 `splits/cn` 调整股票价格。现金分红不并进价格，要用就传 `columns=["cash_dividend"]`，单独多一列。A 股送转、配股也在 `splits/cn` 中。配股需要股东另行出资，因此记录的是除权日价格调整比例，不是股数倍数。
+**标的与价格。** 原始行情文件用 `coin` 标识标的，股票价格未复权。`load_bars` 返回 `instrument_id`，按 `splits/us` 或 `splits/cn` 调整股票价格。现金分红不并进价格，要用就传 `columns=["cash_dividend"]`，单独多一列。A 股送转、配股也在 `splits/cn` 中。配股需要股东另行出资，因此记录的是除权日价格调整比例，不是股数倍数。A 股停牌或全天没有成交的日子没有日线。
 
 **美股代码。** 历史一般挂在公司最新的代码下：`META` 从 2016 年开始，那时它的代码是 `FB`，现在的 `FB` 是另一只证券。代码被别的公司重新用了的，前一家加上最后交易的年月，如 `RDUS-202208`。少数公司的历史断成几段，见[已知缺口](../DATA_KNOWN_ISSUES.zh-CN.md)。
 
 **时间。** 指数、国债、基本面等扩展数据的 `datetime` 表示该行何时可用，`trade_date` 或 `end_date` 表示所属日期。读取美股财报原表 `financials/us` 时，用 `available` 筛选当时已经披露的数据，不能只看报告期末 `end`。
+
+**A 股财报。** 财报原表 `financials/cn` 里，利润表和现金流量表的数是年初到期末的累计值，不是单季：三季报的营收是 1–9 月合计。要单季数，用本期减去同一年的上一期。
 
 **本地缓存。** 文件默认保存在 `~/.cache/apilot`。再次读取时会向服务器核对，只下载有变化的文件。设置 `APILOT_CACHE_DIR` 可更改目录，设为空字符串可关闭缓存。
