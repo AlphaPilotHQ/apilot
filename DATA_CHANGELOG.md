@@ -6,6 +6,17 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 ## 2026-12-24
 
+- **美股换了申报主体的公司，近一年的数补上了**（[#56](https://github.com/AlphaPilotHQ/apilot/issues/56)）：换控股公司、换注册地以后 SEC 的公司编号跟着变，新主体的季报里没有上年全年，`fundamentals/1d/us` 的近一年营收、净利润、现金流就空着，一直空到它交出第一份年报。现在用旧主体的上年全年接上，补了 55 个代码，已有的数没有改。
+  - 例如 `XOM` 2026-11-03 起：近一年营收 3,966 亿美元，净利润 406 亿美元，原来是空的。
+  - 两个主体至少有两个科目的上年数对得上才接，借壳、分拆出来的不接。从换主体那天起才用，不会提前看到。
+  - 55 个代码：`AAMI`、`ABTS`、`ADEA`、`AIOT`、`AMST`、`APA`、`ARCT`、`ASRT`、`AVGO`、`BH`、`BH-A`、`BLK`、`CATM`、`CBAT`、`CLB`、`CLBK`、`CLMT`、`CPHC`、`CPLG`、`CR`、`DD`、`DINO`、`DIS`、`DK`、`DKNG`、`DMRC`、`ECOL`、`ECOLW`、`FUN`、`GEG`、`HHH`、`HONE`、`INBX`、`JSM`、`LGCY-201906`、`LSBK`、`MAA-PI`、`MPU`、`MRVL`、`NAVI`、`NVRI`、`NWE`、`PFSI`、`PVBC`、`RCM`、`REAX`、`SMC`、`VWAV`、`VWAVW`、`XERS`、`XOM`、`XPRO`、`XRX`、`ZNB`、`ZYME`。
+  - `SYY` 的切换日定早了五个多月，`ciks/us` 由 2026-07-01 改为真正接替的 2026-12-16。中间的营收、利润、资产、负债补上了；`events/1d/us` 补上了这段时间旧主体名下的内部人交易。
+  - 新主体交出第一份报表之前仍然是空的，见[已知缺口和口径](DATA_KNOWN_ISSUES.zh-CN.md)。
+  - 重新下载：需要，`ciks/us`、`fundamentals/1d/us`、`events/1d/us`、`metrics_ttm/us`。用到这些股票基本面的回测和因子检验要重跑。
+- **六家外国公司的股数改正**（[#61](https://github.com/AlphaPilotHQ/apilot/issues/61)）：`shares/us` 从 2026-12-10 起用 Nasdaq 的市值 ÷ 价格，这六家 Nasdaq 给的不对，改回公司年报、半年报的股数，以后也不再取 Nasdaq 的。
+  - 改后的股数：`KOF` 16.81 亿 → 2.10 亿，`RACE` 2.34 亿 → 1.77 亿，`EMBJ` 5.42 亿 → 7.23 亿，`RIO` 12.56 亿 → 16.26 亿，`KLAR` 7.06 亿 → 3.78 亿，`ONON` 6.03 亿 → 3.31 亿。各自错在哪见[源头数据里的错误](docs/source-errors/us-filings.zh-CN.md#nasdaq-给的市值)。
+  - `ONON` 原来 2026-12-10 之前没有股数，现在从 2026-03-04 起就有。其余五家只改 2026-12-11 以后的。
+  - 重新下载：用到这六家的才需要，`shares/us`、`fundamentals/1d/us`、`metrics_ttm/us`。
 - **美股里外国公司的历史股数补上了**（[#21](https://github.com/AlphaPilotHQ/apilot/issues/21)）：`shares/us` 新增 1,789 行、251 个代码，多数从 2018 年起。原来 TSM、BABA、TM、ASML、NVO、SAP 这些在 2026-12-11 以前没有股数，算不出市值、市盈率。
   - 例如 `TSM` 2024-06-28：收盘 173.81 美元，股数 51.86 亿份（折成存托股份），市值约 9,015 亿美元。
   - 数取自各公司当年的年报：各类普通股的总数，扣掉库存股，再除以年报写明的一份存托股份折几股。从年报受理那天起才用得上，不会提前看到。

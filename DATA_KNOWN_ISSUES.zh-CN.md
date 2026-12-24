@@ -51,6 +51,10 @@
 **按代码读报表原始行，会带出同代码另一家公司的**（`load_table("us", "financials")`、`load_table("us", "insider")`）
 有 233 个代码先后对应两个公司编号。给了 `symbols` 时，两边的行都会返回，也不按代码换手的日子截断，例如 `AA` 里既有老 Alcoa 也有 2016-11 分拆出来的新 Alcoa。用结果里的 `cik` 区分，哪家公司在哪段时间用这个代码见 `ciks/us` 的 `from`、`to`。`fundamentals/1d/us` 已经按时间截断，不受影响。
 
+**公司换了申报主体，新主体交出第一份报表之前基本面是空的**（`fundamentals/1d/us`、`metrics_ttm/us`，[#56](https://github.com/AlphaPilotHQ/apilot/issues/56)）
+换控股公司、换注册地以后，SEC 的公司编号跟着变，新编号下几周到几个月没有报表，这段时间营收、利润、资产、负债都是空的，股数和市值还有。2026-12-24 在这一段里的有 `SYY`、`BN`、`BEP`、`BIP`、`NVGS`。要用的话，从 `ciks/us` 查出旧编号，到 `financials/us` 里读旧主体的报表。
+2026-12 以前的切换日，多数记的是新主体交第一份报表那天，比真正接替晚：有接替公告可查的 95 次里，54 次晚了 30 天以上，例如 `XOM` 实际是 2026-07-01，记的是 2026-11-02。这段时间在新主体名下披露的内部人交易，`events/1d/us` 的 `insider_buy_90d`、`insider_sell_90d` 没有算进去。
+
 **优先股、债券、权证的市值和估值不能用**（`fundamentals/1d/us`、`metrics_ttm/us`）
 这两张表按公司接到代码上，一家公司的优先股、债券、权证拿到的也是普通股的股数，乘上它们自己的价格，市值和估值就没有意义：美国银行的优先股 `BAC-PL` 市值算出 7.82 万亿美元，排在苹果前面，普通股 `BAC` 是 3,236 亿美元。`metrics_ttm/us` 约 7,000 个代码里，优先股、债券约 600 个，权证另有几百个；市值超过 1,000 亿美元的 187 个代码里，27 个是这样来的。按市值、估值排序前先按 `profile/us` 的 `securityType` 只留 `stock`，上面那 27 个都能去掉。营收、利润沿用所属公司的。
 
@@ -63,11 +67,11 @@
 **影响较大、暂时修不了的**
 - 财报日历 `earnings/us`：还在交易的公司里，Nasdaq 没有的约两成财报缺了，多是小公司和外国公司；个别公司改代码前的财报还留在旧代码下。`events/1d/us` 的 `eps_surprise` 跟着缺（[#20](https://github.com/AlphaPilotHQ/apilot/issues/20)）。
 - 外国公司基本面 `fundamentals/1d/us`、`metrics_ttm/us`：市值前 1000 里约 173 家，92 家只有年报，一年才更新一次，和美国公司一起按估值排名时要留意（[#21](https://github.com/AlphaPilotHQ/apilot/issues/21)）。历史股数 2026-12-24 按年报补了 251 只，还有这些没补或不准：
-  - 2026-12-10 之前完全没有股数的：`IBN`、`BSBR`、`BEP`、`BIDU`、`CIB`、`GFL`、`ONON`、`WSE`、`CET`、`SMDS` 等。
-  - 只补到近几年的：`UL`、`CNI` 从 2021 年起，`NVO`、`AMX` 从 2024 年起，`ITUB`、`PHG` 从 2025 年起。
+  - 2026-12-10 之前完全没有股数的：`IBN`、`BSBR`、`BEP`、`BIDU`、`CIB`、`GFL`、`WSE`、`CET`、`SMDS` 等。
+  - 只补到近几年的：`UL`、`CNI` 从 2021 年起，`NVO`、`AMX` 从 2024 年起，`ITUB`、`PHG` 从 2025 年起，`ONON` 从 2026-03-04 起。
   - 中间有一段空的：`BABA` 2026-05-20 到 12-10（公司年报封面把股数少填了一位），`TAK` 2021-06-29、`WIT` 2025-05-22、`BCE` 2025-03-07、`SBS` 2026-04-29、`PAC` 2026-05-07 起到 2026-12-10。
   - 有小误差的：`EDN` 没扣库存股，多 0.9%–3.6%；`GDS` 约 5% 以内；`BBD`、`BBDO` 2019-04-01 到 04-30 少 17%、2020-04-14 到 04-30 少 9%（漏了送股，[#62](https://github.com/AlphaPilotHQ/apilot/issues/62)）。
-  - `KOF`、`RACE`、`EMBJ` 2026-12-11 起的股数不对，`KOF` 放大了 8 倍（[#61](https://github.com/AlphaPilotHQ/apilot/issues/61)）。
+  - 更新得慢的：`KOF`、`RACE`、`EMBJ`、`RIO`、`KLAR`、`ONON` 的股数按年报、半年报记，两次之间的回购、增发看不到（Nasdaq 给的不对，[#61](https://github.com/AlphaPilotHQ/apilot/issues/61)）。
 - 外国公司的分红 `dividends/us`：成交额前 1000 里的 131 只外国公司，约三成记的是扣掉预提税后的金额，比公司公布的低 15%–30%（台积电 `TSM` 低 21%、阿斯麦 `ASML` 低 15%），其余是税前的；2016–2019 年还缺一到两成。外国公司的股息率不可靠，别把它们和美国公司一起按股息率排名；回测收到的分红也是表里的数，持有它们的收益会差一点（[#17](https://github.com/AlphaPilotHQ/apilot/issues/17)）。
 - 退市公司的基本面 `fundamentals/1d/us`：2026-12-21 补了 580 个退市、被收购公司的代码（见[数据改动记录](DATA_CHANGELOG.md)），还没补完。每年成交额前 1000 的股票里，年中看不到总资产的：2016 年 96 家，2017 年 79 家，2018 年 33 家，2019 年起每年不到 20 家；其中一部分是上市当年还没出第一份报表的新股，这不算缺。还缺的主要是：外国公司 2018 年以前的报表（[#21](https://github.com/AlphaPilotHQ/apilot/issues/21)）；不向 SEC 交报表的银行，如 First Republic（`FRC`）；福克斯（`FOX`、`FOXA`）2019-03 以前、雅虎改名后的 `AABA`、`SW` 2024 年以前（原 WestRock）；另有约 2,600 个代码在对应表 `ciks/us` 里还没有公司，多是小公司，也有权证和优先股，进过成交额前 1000 的有 22 个。这次新补的公司没有内部人交易，`events/1d/us` 的 `insider_buy_90d`、`insider_sell_90d` 对它们为空。用基本面选股的历史回测仍有幸存者偏差，2018 年以前明显；只用价格的回测不受这个缺口影响（[#44](https://github.com/AlphaPilotHQ/apilot/issues/44)）。
 
