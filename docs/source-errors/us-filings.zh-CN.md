@@ -1,6 +1,6 @@
-# 美股申报里的错误
+# 美股数据里的错误
 
-每一类怎么查、收录标准见[总览](../../SOURCE_ERRORS.zh-CN.md)。数取自 SEC 的结构化数据（XBRL、Form 4），也就是程序会读到的值；网页版报告上怎么印的没有核对。
+每一类怎么查、收录标准见[总览](../../SOURCE_ERRORS.zh-CN.md)。除了 Nasdaq 给的市值，数都取自 SEC 的结构化数据（XBRL、Form 4），也就是程序会读到的值；网页版报告上怎么印的没有核对。
 
 ## 股数的单位
 
@@ -28,6 +28,19 @@
 | Theravance TBPH | [2016-03-15](https://www.sec.gov/Archives/edgar/data/1583107/0000903423-16-000925-index.htm) | 葛兰素史克买入 1,301,015 股，价格 23,027,965.50 | 17.70（收盘 17.69） |
 | Houlihan Lokey HLI | [2018-05-18](https://www.sec.gov/Archives/edgar/data/1302215/0000950103-18-006309-index.htm) | ORIX 卖出 110,665 股，价格 5,415,514 | 48.94（收盘 48.86） |
 | 家乐氏 K | [2017-12-13](https://www.sec.gov/Archives/edgar/data/55067/0001209191-17-065458-index.htm) | 家乐氏基金会卖出 50,000 股，价格 3,303,340 | 66.07（收盘 65.83） |
+
+## Nasdaq 给的市值
+
+[Nasdaq 股票筛选器](https://www.nasdaq.com/market-activity/stocks/screener)给的市值除以价格，应该等于整家公司的股数。2026-12-24 拿 241 只有年报股数可比的外国公司核过，折算拆股以后差 20% 以上的是下面前三家，后三家是另外查出来的。表里 Nasdaq 的股数是 2026-12-10 取的。
+
+| 公司 | Nasdaq 市值 ÷ 价格 | 应该是 |
+|---|---|---|
+| 可口可乐凡萨 KOF | 1,680,665,810 | 210,083,226 份存托股份。一份是 10 个单位，每个单位 8 股，[普通股](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000910631/ifrs-full/NumberOfSharesOutstanding.json>)共 16,806,658,096 股，要除以 80，Nasdaq 除的是 10 |
+| 法拉利 RACE | 233,944,534 | 177,278,893。[2025 年年报](https://www.sec.gov/Archives/edgar/data/1648416/000164841626000024/race-20251231.htm)里另有 56,665,641 股只有投票权的特别股，两个数加起来正好是 Nasdaq 的 |
+| 巴西航空工业 EMBJ | 542,075,146 | 722,766,139，[年报封面](<https://data.sec.gov/api/xbrl/companyconcept/CIK0001355444/dei/EntityCommonStockSharesOutstanding.json>)的普通股数，2026-11-16 起一份存托股份从 4 股改成 1 股。Nasdaq 的约是原来 180,691,535 份的 3 倍，推断是把「每股再送 3 股」当成了乘 3 |
+| 力拓 RIO | 1,256,038,584 | 约 16.24 亿，[年报](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000863064/ifrs-full/WeightedAverageShares.json>)算每股收益用的整个集团的股数。Nasdaq 的和伦敦上市那家的封面股数（1,256,010,314）几乎一样，不含澳大利亚上市的；报表里的营收、利润都是整个集团的，两个配在一起，估值会偏低 |
+| Klarna KLAR | 705,644,499 | 377,507,910，[2025 年年报](https://www.sec.gov/Archives/edgar/data/2003292/000200329226000007/klar-20251231.htm)的普通股。另有 328,136,589 股 B 类股只有投票权、没有分红权，两个数加起来正好是 Nasdaq 的 |
+| 昂跑 ONON | 603,431,070 | 约 3.31 亿，[2025 年年报](https://www.sec.gov/Archives/edgar/data/1858985/000185898526000008/onholdingag-20251231.htm)的 A 类股 296,873,353 股，加上 B 类股 341,241,680 股的十分之一：B 类股面值是 A 类的十分之一，[分红也按面值分](https://www.sec.gov/Archives/edgar/data/1858985/000185898524000012/exhibit21_descriptionofsec.htm)。Nasdaq 的接近两类直接相加的 6.38 亿，推断是没有折 |
 
 ## 没有填错、但机器容易读错的
 
