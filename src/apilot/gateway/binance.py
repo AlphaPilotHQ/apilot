@@ -403,6 +403,9 @@ class Binance:
         """下 IOC 限价单，盘口不留挂单。发出前的失败抛 ``OrderNotSentError``（肯定没成交）；
         交易所拒绝返回 ``REJECTED`` 回执；结果不明的原样上抛，是否成交要按 client id 再查。
 
+        下单的应答不带成交均价（2026-06 起），回执是下单后再查一次单得到的；这次查单失败
+        也算结果不明。
+
         Args:
             mid: 这个标的刚读到的中间价，保护价按它算；一批单用 :meth:`mids` 读一次。
                 交易所没给价时传 None，这张单不发。
@@ -428,7 +431,7 @@ class Binance:
             )
         api = self._api(key)
         try:
-            order = self._send(
+            self._send(
                 "POST",
                 api.url + api.order,
                 {
@@ -440,7 +443,7 @@ class Binance:
                     "price": _strip(price),
                     "reduceOnly": "true" if request.reduce_only else "false",
                     "newClientOrderId": _client_id(request.client_order_id),
-                    # 等撮合出终态再返回，回执里就有成交量和均价
+                    # 等撮合出终态再返回，紧接着的查单读到的就是终态
                     "newOrderRespType": "RESULT",
                 },
                 key,
@@ -454,10 +457,16 @@ class Binance:
                 average_price=None,
                 reason=str(error),
             )
-        return self._order(order)
+        order = self.fetch_order(key, request.instrument_id, request.client_order_id)
+        if order is None:
+            raise OperationFailedError(
+                f"{self.venue} order {request.client_order_id} was accepted "
+                "but cannot be queried yet"
+            )
+        return order
 
     def _order(self, row: dict) -> models.OrderData:
-        """下单或查单的应答 → OrderData。
+        """查单的应答 → OrderData。
 
         Raises:
             OperationFailedError: 订单还没到终态，稍后再查。

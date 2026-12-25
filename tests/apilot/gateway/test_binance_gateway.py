@@ -117,10 +117,22 @@ def _order(side: Side, quantity: str, *, slippage="0.01", reduce_only=False):
     )
 
 
+#: 下单的应答：2026-06 起不带 avgPrice 和 cumQuote，成交均价只有查单给
+ACCEPTED = {
+    "orderId": 8389765,
+    "clientOrderId": "a1707100" + "ab" * 12,
+    "status": "FILLED",
+    "origQty": "0.012",
+    "executedQty": "0.012",
+    "cumQty": "0.012",
+}
+
+
 def _receipt(status: str, executed: str, avg: str = "0.00") -> dict:
+    """查单的应答。"""
     return {
         "orderId": 8389765,
-        "clientOrderId": "0xa1707100" + "ab" * 12,
+        "clientOrderId": "a1707100" + "ab" * 12,
         "status": status,
         "origQty": "0.012",
         "executedQty": executed,
@@ -287,17 +299,16 @@ def test_account_kind_is_asked_once_and_picks_the_api(unified, account, urls):
 def test_unified_account_trades_through_its_own_api():
     """统一账户只有全仓，没有改保证金模式的接口；client id 最长 32 个字符，执行层的 34 个
     字符原样发会被拒。"""
-    cloid = "0xa1707100" + "ab" * 12
     gateway = _gateway(
         _response(200, {"leverage": 5}),
-        _response(200, _receipt("FILLED", "0.012", "49341.40")),
+        _response(200, ACCEPTED),
         _response(200, _receipt("FILLED", "0.012", "49341.40")),
         api=_UNIFIED,
     )
 
     gateway.update_leverage(KEY, BTC)
-    gateway.create_order(KEY, _order(Side.BUY, "0.012"), MID)
-    gateway.fetch_order(KEY, BTC, cloid)
+    order = gateway.create_order(KEY, _order(Side.BUY, "0.012"), MID)
+    assert order.average_price == Decimal("49341.40")
 
     sent = [
         (
@@ -418,7 +429,11 @@ def test_update_leverage_sets_cross_margin_and_the_platform_leverage():
 
 
 def test_buy_is_an_ioc_limit_at_the_protect_price_on_the_tick_and_lot_grid():
-    gateway = _gateway(_response(200, _receipt("FILLED", "0.012", "49341.40")))
+    """成交均价不在下单的应答里：直接从应答取，成交了的单反而拿不到回执。"""
+    gateway = _gateway(
+        _response(200, ACCEPTED),
+        _response(200, _receipt("FILLED", "0.012", "49341.40")),
+    )
 
     order = gateway.create_order(KEY, _order(Side.BUY, "0.0127"), MID)
 
@@ -448,7 +463,9 @@ def test_buy_is_an_ioc_limit_at_the_protect_price_on_the_tick_and_lot_grid():
 
 def test_exit_slippage_wider_than_the_price_band_is_narrowed():
     """清仓的保护价放到 5%，BTC 的限价最多偏离标记价 3%：照 5% 发会被整单拒掉，仓位平不了。"""
-    gateway = _gateway(_response(200, _receipt("FILLED", "0.012", "49300")))
+    gateway = _gateway(
+        _response(200, ACCEPTED), _response(200, _receipt("FILLED", "0.012", "49300"))
+    )
 
     gateway.create_order(
         KEY, _order(Side.SELL, "0.012", slippage="0.05", reduce_only=True), MID
@@ -461,7 +478,10 @@ def test_exit_slippage_wider_than_the_price_band_is_narrowed():
 
 
 def test_partial_fill_is_a_cancelled_receipt_with_the_filled_quantity():
-    gateway = _gateway(_response(200, _receipt("EXPIRED", "0.005", "49350.1")))
+    gateway = _gateway(
+        _response(200, ACCEPTED | {"status": "EXPIRED", "executedQty": "0.005"}),
+        _response(200, _receipt("EXPIRED", "0.005", "49350.1")),
+    )
 
     order = gateway.create_order(KEY, _order(Side.BUY, "0.012"), MID)
 
@@ -490,6 +510,16 @@ def test_exchange_rejection_is_a_receipt_and_unknown_outcome_is_raised_once():
     with pytest.raises(OperationFailedError):
         gateway.create_order(KEY, _order(Side.BUY, "0.012"), MID)
     assert len(gateway.session.calls) == 1
+
+
+def test_accepted_order_that_cannot_be_queried_yet_is_an_unknown_outcome():
+    """交易所收下了单、查单却说没有：这张单可能已经成交，不能当成没发出去或被拒。"""
+    gateway = _gateway(
+        _response(200, ACCEPTED),
+        _response(400, {"code": -2013, "msg": "Order does not exist."}),
+    )
+    with pytest.raises(OperationFailedError, match="cannot be queried yet"):
+        gateway.create_order(KEY, _order(Side.BUY, "0.012"), MID)
 
 
 @pytest.mark.parametrize(
