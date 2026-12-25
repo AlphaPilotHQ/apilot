@@ -12,10 +12,11 @@ from apilot.constant import DEFAULT_WARMUP_BARS, Interval
 from apilot.datafeed.bars import (
     Bars,
     bars_span,
-    composite_id,
+    composite_ids,
     floor_time,
     load_bars,
-    to_hyperliquid,
+    load_index,
+    to_exchange,
 )
 from apilot.datafeed.universe import UNIVERSES, Universe
 from apilot.factor.expression import required_columns
@@ -39,6 +40,7 @@ def run_live(
     *,
     symbol: str,
     interval: str,
+    venue: str = Hyperliquid.venue,
     pos_data: Mapping[str, float] | None = None,
     last_bar_dt: int | None = None,
     models: Mapping[str, ModelSnapshot] | None = None,
@@ -51,31 +53,35 @@ def run_live(
 
     Args:
         strategy: 策略源码或策略类（见 ``run_bar``）；它的因子用到的登记列随行情一起加载。
-        symbol: 预定义池名，或逗号分隔的标的 ID（BTC-USDC-PERP,ETH-USDC-PERP）；
-            不在 Hyperliquid 挂牌表里的报错。综合行情的池和标的、美股换成 Hyperliquid
-            的（``bars.to_hyperliquid``）去读、去交易，策略代码看到的仍是回测里的 id；
-            价格是 Hyperliquid 的合约单位（kPEPE 是 1000 枚 PEPE 的价）。
+        symbol: 预定义池名，或逗号分隔的标的 ID（BTC-USDC-PERP,ETH-USDC-PERP）。综合
+            行情的池和标的、美股、别家交易所的永续，换成 ``venue`` 这家的
+            （``bars.to_exchange``）去读、去交易，策略代码看到的仍是回测里的 id；价格是
+            这家的合约单位（Hyperliquid 的 kPEPE 是 1000 枚 PEPE 的价）。
         interval: K 线周期（``Interval`` 的取值，如 1h / 4h / 1d）。
+        venue: 在哪家交易所交易，gateway 的 ``venue``。
         pos_data: 真实持仓；退出成分的持仓标的仍加载行情，策略才读得到它。
         last_bar_dt: 上次已处理的 bar 开盘时刻（epoch 毫秒）。
         models: 因子里 ``predict()`` 引用的冻结模型。
         now: 当前时刻（naive UTC），默认取系统时钟；决策 bar 是此前最后一根已收盘的。
 
     Returns:
-        同 ``decide``，标的是 Hyperliquid 的 id。
+        同 ``decide``，标的是 ``venue`` 这家的 id。
 
     Raises:
         ValueError: 周期不是 ``Interval`` 的取值；标的不在交易所挂牌表里。
-        LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续。
+        LookupError: 标的在这家没有在交易的永续，或池在这家不能实盘。
         DataNotReadyError: 采集器还没采到决策 bar（下一轮轮询重试）。
     """
     requested = [s.strip() for s in symbol.split(",") if s.strip()]
-    instruments = to_hyperliquid(requested)
+    instruments = to_exchange(requested, venue)
     bar_interval = Interval(interval)
-    markets = universe()
-    unknown = [s for s in instruments if s not in markets and s not in UNIVERSES]
-    if unknown:
-        raise ValueError(f"unknown instruments {unknown}")
+    # Binance 不问交易所：沙箱在美国，它不服务那里的 IP；没有的标的加载行情时报错
+    if venue == Hyperliquid.venue:
+        markets = universe()
+        if unknown := [
+            s for s in instruments if s not in markets and s not in UNIVERSES
+        ]:
+            raise ValueError(f"unknown instruments {unknown}")
 
     end = floor_time(now or datetime.now(UTC).replace(tzinfo=None), bar_interval)
     bars = load_bars(
@@ -90,11 +96,9 @@ def run_live(
     # 进出策略的 id 都换成回测里的：策略代码会按 id 读 bar、调仓
     if requested[0] not in UNIVERSES:
         names = dict(zip(instruments, requested, strict=True))
-    elif UNIVERSES[requested[0]].live:
-        names = {
-            iid: composite_id(markets[iid].instrument.base)
-            for iid in bars.frame["instrument_id"].unique()
-        }
+    elif instruments != requested:
+        composite = composite_ids(venue, load_index())
+        names = {iid: composite[iid] for iid in bars.frame["instrument_id"].unique()}
     else:
         names = {}
 

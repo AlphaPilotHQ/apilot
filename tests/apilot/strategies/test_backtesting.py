@@ -236,10 +236,13 @@ class TestFundingSettlement:
         # 01:00 按 Binance 3 USD，02:00、03:00 按 Hyperliquid 各 1 USD
         assert engine.funding_pnl == pytest.approx(-5.0)
 
-    def test_composite_perp_settles_binance_funding_first(self, run_backtest) -> None:
+    @pytest.mark.parametrize("composite", ["PEPE-USD-PERP", "1000PEPE-USDT-PERP"])
+    def test_composite_and_binance_perps_settle_binance_funding_first(
+        self, run_backtest, composite
+    ) -> None:
         """综合标的的 K 线 Binance 优先，资金费也是：两家都有时按 Binance 结算，没上
-        Binance 的时段才用 Hyperliquid 的。"""
-        composite = "PEPE-USD-PERP"
+        Binance 的时段才用 Hyperliquid 的。Binance 的永续同样：持有它付的是 Binance
+        的资金费。"""
         df = pl.DataFrame(
             {
                 "datetime": [DAY0 + Interval.HOUR.step * i for i in range(4)],

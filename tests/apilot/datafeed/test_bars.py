@@ -625,13 +625,19 @@ def test_next_poll_uses_the_new_listing_for_the_same_series_path():
         klines_synced(index, [UBTC], Interval.HOUR, END)
 
 
-def test_hyperliquid_perps_read_the_unified_series_in_their_own_units(monkeypatch):
-    """永续的 K 线行读统一行情（Binance 优先，历史比 Hyperliquid 长），持仓量、多空比与
-    现货读统一行情里同一个币的。统一行情按 1 枚币记：kPEPE 是 1000 枚 PEPE，价格（含现货
-    价）要乘回 1000、数量（含持仓量、现货成交量）除以 1000，不然下单数量差一千倍、永续对
-    现货的价差差一千倍；比值不变。
-    Hyperliquid 已下架而 Binance 还在交易的币，之后的行不能读进来，不然回测不会在下架
-    时平仓。"""
+@pytest.mark.parametrize(
+    ("venue", "quote", "pepe"),
+    [("hyperliquid", "USDC", "kPEPE"), ("binance", "USDT", "1000PEPE")],
+)
+def test_exchange_perps_read_the_unified_series_in_their_own_units(
+    monkeypatch, venue, quote, pepe
+):
+    """交易所永续的 K 线行读统一行情（Binance 优先，历史比哪一家都长），持仓量、多空比与
+    现货读统一行情里同一个币的。统一行情按 1 枚币记：Hyperliquid 的 kPEPE、Binance 的
+    1000PEPE 都是 1000 枚 PEPE，价格（含现货价）要乘回 1000、数量（含持仓量、现货成交量）
+    除以 1000，不然下单数量差一千倍、永续对现货的价差差一千倍；比值不变。
+    这家已下架而别家还在交易的币，之后的行不能读进来，不然回测不会在下架时平仓。"""
+    pepe_id, ftt_id = f"{pepe}-{quote}-PERP", f"FTT-{quote}-PERP"
     hour = timedelta(hours=1)
     gone = START + 5 * hour
     unified = pl.concat(
@@ -669,14 +675,14 @@ def test_hyperliquid_perps_read_the_unified_series_in_their_own_units(monkeypatc
         "spot/1h/crypto": spot,
     }
     index = {
-        "kline/1h/hyperliquid": Series(
-            "kline/1h/hyperliquid",
-            PERP,
+        f"kline/1h/{venue}": Series(
+            f"kline/1h/{venue}",
+            MarketSpec(InstrumentKind.PERP, quote),
             Interval.HOUR,
             "month",
-            coins={"kPEPE": (START, DAY), "FTT": (START, gone)},
+            coins={pepe: (START, DAY), "FTT": (START, gone)},
             delisted=frozenset({"FTT"}),
-            leverage={"kPEPE": 5, "FTT": 3},
+            leverage={pepe: 5, "FTT": 3},
         ),
         "kline/1h/crypto": Series(
             "kline/1h/crypto",
@@ -720,7 +726,7 @@ def test_hyperliquid_perps_read_the_unified_series_in_their_own_units(monkeypatc
     monkeypatch.setattr(store, "PublicStore", lambda: None)
     monkeypatch.setattr(store, "read_series", read_series)
     loaded = load_bars(
-        ["kPEPE-USDC-PERP", "FTT-USDC-PERP"],
+        [pepe_id, ftt_id],
         Interval.HOUR,
         start=START,
         end_exclusive=START + 10 * hour,
@@ -734,10 +740,10 @@ def test_hyperliquid_perps_read_the_unified_series_in_their_own_units(monkeypatc
             "spot_taker_buy_volume",
         ],
     )
-    pepe = loaded.df.filter(pl.col("instrument_id") == "kPEPE-USDC-PERP")
-    assert pepe.row(0, named=True) | {"datetime": None} == {
+    first = loaded.df.filter(pl.col("instrument_id") == pepe_id)
+    assert first.row(0, named=True) | {"datetime": None} == {
         "datetime": None,
-        "instrument_id": "kPEPE-USDC-PERP",
+        "instrument_id": pepe_id,
         **{c: pytest.approx(1.0) for c in ("open", "high", "low", "close")},
         "volume": pytest.approx(5.0),
         "vwap": pytest.approx(2.0),
@@ -748,10 +754,10 @@ def test_hyperliquid_perps_read_the_unified_series_in_their_own_units(monkeypatc
         "spot_volume": pytest.approx(7.0),
         "spot_taker_buy_volume": pytest.approx(3.0),
     }
-    ftt = loaded.df.filter(pl.col("instrument_id") == "FTT-USDC-PERP")
+    ftt = loaded.df.filter(pl.col("instrument_id") == ftt_id)
     assert ftt["datetime"].max() == gone
-    assert loaded.delisted_at == {"FTT-USDC-PERP": gone}
-    assert loaded.leverage == {"kPEPE-USDC-PERP": 5, "FTT-USDC-PERP": 3}
+    assert loaded.delisted_at == {ftt_id: gone}
+    assert loaded.leverage == {pepe_id: 5, ftt_id: 3}
 
 
 def test_flow_column_missing_at_the_source_stays_missing_when_resampled() -> None:
@@ -891,33 +897,62 @@ def test_binance_funding_sums_within_the_bar_however_many_rows_it_has() -> None:
     assert four["binance_funding_rate"].to_list() == [8e-4, 1e-4]
 
 
-def test_live_runs_trade_the_hyperliquid_counterparts_of_composite_data() -> None:
-    """综合行情的池换成同一档的 HL 池，综合标的换成同一个币的 HL 永续（kPEPE 是 1000 枚
-    PEPE）；HL 已下架或从没上过的综合标的没有可交易的，开实盘时就要拒绝。"""
-    perps = Series(
+def test_live_runs_trade_the_exchange_counterparts_of_composite_data() -> None:
+    """综合行情的池换成这家交易所同一档的池，综合标的换成这家同一个币的永续（Hyperliquid 的
+    kPEPE、Binance 的 1000PEPE 都是 1000 枚 PEPE）；这家已下架或从没上过的没有可交易的，
+    开实盘时就要拒绝。"""
+    hyperliquid = Series(
         "kline/1d/hyperliquid",
         PERP,
         Interval.DAILY,
         "year",
-        coins={c: (START, END) for c in ("BTC", "kPEPE", "FTT")},
+        coins={c: (START, END) for c in ("BTC", "kPEPE", "FTT", "HYPE")},
         delisted=frozenset({"FTT"}),
     )
-    index = {perps.path: perps}
-    assert bars.to_hyperliquid(
-        ["PEPE-USD-PERP", "BTC-USD-PERP", "ETH-USDC-PERP"], index
+    binance = Series(
+        "kline/1d/binance",
+        MarketSpec(InstrumentKind.PERP, "USDT"),
+        Interval.DAILY,
+        "year",
+        coins={c: (START, END) for c in ("BTC", "1000PEPE", "FTT", "LUNA")},
+        delisted=frozenset({"LUNA"}),
+    )
+    index = {hyperliquid.path: hyperliquid, binance.path: binance}
+    assert bars.to_exchange(
+        ["PEPE-USD-PERP", "BTC-USD-PERP", "ETH-USDC-PERP"], "hyperliquid", index
     ) == ["kPEPE-USDC-PERP", "BTC-USDC-PERP", "ETH-USDC-PERP"]
-    assert bars.to_hyperliquid(["all_top20pct"], index) == ["top20pct"]
-    assert bars.to_hyperliquid(["xyz"], index) == ["xyz"]
+    assert bars.to_exchange(["all_top20pct"], "hyperliquid", index) == ["top20pct"]
+    assert bars.to_exchange(["xyz"], "hyperliquid", index) == ["xyz"]
     # 美股的池实盘时都交易 xyz 上的美股永续，合在一起用也只是一个池
-    assert bars.to_hyperliquid(["sp500", "us_top1000"], index) == ["xyz"]
+    assert bars.to_exchange(["sp500", "us_top1000"], "hyperliquid", index) == ["xyz"]
     # A 股的池没有能交易的永续；旧回测里还有已经删掉的池（us_top500），放行的话开了实盘
     # 每一轮都报错
     for gone in ("FTT-USD-PERP", "CVX-USD-PERP", "csi300", "us_top500"):
         with pytest.raises(LookupError, match=gone):
-            bars.to_hyperliquid([gone], index)
+            bars.to_exchange([gone], "hyperliquid", index)
     # 同一个币的综合标的和永续是同一个合约，放行的话其中一条腿会悄悄丢掉
     with pytest.raises(ValueError, match="BTC-USD-PERP, BTC-USDC-PERP trade the same"):
-        bars.to_hyperliquid(["BTC-USD-PERP", "ETH-USDC-PERP", "BTC-USDC-PERP"], index)
+        bars.to_exchange(
+            ["BTC-USD-PERP", "ETH-USDC-PERP", "BTC-USDC-PERP"], "hyperliquid", index
+        )
+
+    assert bars.to_exchange(["all_top20pct"], "binance", index) == ["binance_top20pct"]
+    assert bars.to_exchange(["binance_top20pct"], "binance", index) == [
+        "binance_top20pct"
+    ]
+    # 在 Hyperliquid 的永续上回测的固定标的，按币换成 Binance 的合约；反过来也一样
+    assert bars.to_exchange(
+        ["PEPE-USD-PERP", "BTC-USDC-PERP", "FTT-USDC-PERP"], "binance", index
+    ) == ["1000PEPE-USDT-PERP", "BTC-USDT-PERP", "FTT-USDT-PERP"]
+    assert bars.to_exchange(["1000PEPE-USDT-PERP"], "hyperliquid", index) == [
+        "kPEPE-USDC-PERP"
+    ]
+    # Binance 没上的、已下架的，美股，和按另一家交易所排名的池
+    for gone in ("HYPE-USDC-PERP", "LUNA-USD-PERP", "sp500", "xyz", "top20pct"):
+        with pytest.raises(LookupError, match=gone):
+            bars.to_exchange([gone], "binance", index)
+    with pytest.raises(LookupError, match="binance_top20pct"):
+        bars.to_exchange(["binance_top20pct"], "hyperliquid", index)
 
 
 def test_live_runs_trade_the_xyz_perp_of_a_us_stock() -> None:
@@ -941,14 +976,13 @@ def test_live_runs_trade_the_xyz_perp_of_a_us_stock() -> None:
     # 回测里美股不受挂牌约束，xyz 按挂牌的来
     assert index[stocks.path].leverage == dict.fromkeys(stocks.coins, 5)
     assert index[xyz.path].leverage == xyz.leverage
-    assert bars.to_hyperliquid(["AAPL-USD-STOCK", "SPY-USD-STOCK"], index) == [
-        "xyz:AAPL-USDC-PERP",
-        "xyz:SP500-USDC-PERP",
-    ]
+    assert bars.to_exchange(
+        ["AAPL-USD-STOCK", "SPY-USD-STOCK"], "hyperliquid", index
+    ) == ["xyz:AAPL-USDC-PERP", "xyz:SP500-USDC-PERP"]
     with pytest.raises(LookupError, match="MSFT-USD-STOCK"):
-        bars.to_hyperliquid(["MSFT-USD-STOCK"], index)
+        bars.to_exchange(["MSFT-USD-STOCK"], "hyperliquid", index)
     with pytest.raises(LookupError, match="600519"):
-        bars.to_hyperliquid(["600519.SH-CNY-STOCK"], index)
+        bars.to_exchange(["600519.SH-CNY-STOCK"], "hyperliquid", index)
 
 
 def _parquet(df: pl.DataFrame) -> bytes:

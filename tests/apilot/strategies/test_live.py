@@ -9,6 +9,7 @@ import polars as pl
 import pytest
 from apilot.constant import DEFAULT_WARMUP_BARS, InstrumentKind, Interval
 from apilot.datafeed.bars import Bars, bars_span
+from apilot.datafeed.store import MarketSpec, Series
 from apilot.datafeed.universe import UNIVERSES, Universe
 from apilot.models import BarData, Instrument, Market
 from apilot.strategies.live import decide, run_live, universe
@@ -73,6 +74,27 @@ _UNIVERSE = {
 }
 
 
+def _listing(path: str, quote: str, *coins: str) -> Series:
+    return Series(
+        path,
+        MarketSpec(InstrumentKind.PERP, quote),
+        Interval.DAILY,
+        "year",
+        coins=dict.fromkeys(coins, (datetime(2025, 1, 1), datetime(2025, 1, 2))),
+    )
+
+
+#: 各家交易所的挂牌表：run_live 按它把回测的标的换成这家的、再换回来
+_INDEX = {
+    series.path: series
+    for series in (
+        _listing("kline/1d/hyperliquid", "USDC", "BTC", "kPEPE"),
+        _listing("kline/1d/xyz", "USDC", "xyz:AAPL"),
+        _listing("kline/1d/binance", "USDT", "BTC", "1000PEPE"),
+    )
+}
+
+
 def _ms(iso: str) -> int:
     """UTC 时刻的 epoch 毫秒。"""
     return int(datetime.fromisoformat(iso).replace(tzinfo=UTC).timestamp()) * 1000
@@ -86,6 +108,14 @@ def _decide(strategy_class: type[Strategy], n: int, **account):
 
 
 class TestRunLive:
+    @pytest.fixture(autouse=True)
+    def _index(self):
+        with (
+            patch("apilot.datafeed.bars.load_index", return_value=_INDEX),
+            patch("apilot.strategies.live.load_index", return_value=_INDEX),
+        ):
+            yield
+
     def test_loads_closed_bars_up_to_the_decision_bar(self):
         """决策 bar 是 now 之前最后一根已收盘的；它前面至少 DEFAULT_WARMUP_BARS 根，
         与回测首根同口径。形成中的 bar 不进窗口，否则会拿半根 bar 下单。
@@ -127,49 +157,57 @@ class TestRunLive:
         assert result["last_bar_dt"] == _ms("2025-01-02T00:00:00")
         assert result["weights"] == {"BTC-USDC-PERP": 1.0}
 
+    @pytest.mark.parametrize(
+        ("venue", "perp", "pool"),
+        [
+            ("hyperliquid", "kPEPE-USDC-PERP", "top20pct"),
+            ("binance", "1000PEPE-USDT-PERP", "binance_top20pct"),
+        ],
+    )
     @pytest.mark.parametrize("symbol", ["PEPE-USD-PERP", "all_top20pct"])
-    def test_composite_strategies_trade_on_hyperliquid_under_their_backtest_ids(
-        self, symbol
+    def test_composite_strategies_trade_on_the_exchange_under_their_backtest_ids(
+        self, symbol, venue, perp, pool
     ):
-        """综合行情的策略实盘时读、交易 HL 的永续，策略代码却是按回测里的 id 写的：
+        """综合行情的策略实盘时读、交易所在交易所的永续，策略代码却是按回测里的 id 写的：
         ``bars["PEPE-USD-PERP"]``、读它的持仓、向它调仓。只换加载的标的的话，每一轮都
-        KeyError、读不到持仓或调仓被拒；报回的权重又要回到 HL 的 id，不然执行找不到
-        这个合约。"""
+        KeyError、读不到持仓或调仓被拒；报回的权重又要回到这家的 id，不然执行找不到这个
+        合约。Binance 的挂牌表不能在沙箱里问：沙箱在美国，它不服务那里的 IP。"""
 
         class PepeStrategy(Strategy):
             def on_data(self, bars: dict[str, BarData]) -> None:
                 if bars["PEPE-USD-PERP"].close > 0:
                     self.rebalance({"PEPE-USD-PERP": self.get_pos("PEPE-USD-PERP")})
 
-        hl = "kPEPE-USDC-PERP"
-        frame = _make_bars_df(hl, n=2)
-        pool = symbol in UNIVERSES
+        frame = _make_bars_df(perp, n=2)
         loaded = Bars(
             frame,
             {},
-            Universe({day.date(): frozenset({hl}) for day in frame["datetime"]})
-            if pool
+            Universe({day.date(): frozenset({perp}) for day in frame["datetime"]})
+            if symbol in UNIVERSES
             else None,
         )
-        markets = {hl: _market("kPEPE", InstrumentKind.PERP)}
+        asked = (
+            {"return_value": {perp: _market("kPEPE", InstrumentKind.PERP)}}
+            if venue == "hyperliquid"
+            else {"side_effect": AssertionError("asked the exchange")}
+        )
         with (
-            patch("apilot.strategies.live.universe", return_value=markets),
-            patch("apilot.strategies.live.to_hyperliquid") as mapped,
+            patch("apilot.strategies.live.universe", **asked),
             patch("apilot.strategies.live.load_bars", return_value=loaded) as load,
         ):
-            mapped.return_value = ["top20pct" if pool else hl]
             result = run_live(
                 PepeStrategy,
                 symbol=symbol,
                 interval="1d",
-                pos_data={hl: 2.0},
+                venue=venue,
+                pos_data={perp: 2.0},
                 now=datetime(2025, 1, 3),
             )
 
-        assert load.call_args.args[0] == mapped.return_value
-        assert load.call_args.kwargs["held_instruments"] == [hl]
-        assert result["weights"] == {hl: 2.0}
-        assert result["members"] == [hl]
+        assert load.call_args.args[0] == [pool if symbol in UNIVERSES else perp]
+        assert load.call_args.kwargs["held_instruments"] == [perp]
+        assert result["weights"] == {perp: 2.0}
+        assert result["members"] == [perp]
 
     def test_us_stock_pool_trades_xyz_perps_under_stock_ids(self):
         """美股的池实盘时读、交易 xyz 的池，策略代码却按回测里的股票 id 写：

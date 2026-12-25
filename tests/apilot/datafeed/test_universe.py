@@ -42,7 +42,7 @@ def test_layers_and_lag_ignore_future_and_input_order():
     effective = (START + timedelta(days=60)).date()
     expected = {80: range(16), 50: range(10), 20: range(4)}
     ranked = {name: pool for name, pool in UNIVERSES.items() if pool.top in expected}
-    assert len(ranked) == 6
+    assert len(ranked) == 9
     for name, pool in ranked.items():
         members = calculate_members(daily, name).filter(pl.col("date") == effective)
         assert set(members["coin"]) == {f"C{i:02}" for i in expected[pool.top]}

@@ -13,10 +13,9 @@
 ``cash_dividend``。数据源在非交易日给的零星日线在这里去掉。美股另有小时线，含盘前、盘后与
 夜盘（``session_day``）。
 
-Hyperliquid 永续的行情都读统一行情（K 线 Binance 优先、Hyperliquid 补位，历史比
-Hyperliquid 长；资金费两家各一列；持仓量、多空比与现货是 Binance 的），按真实币名读、
-换算回 Hyperliquid 的合约单位；挂牌、退市和杠杆仍按 Hyperliquid。Hyperliquid 已下架的，
-统一行情里之后的行不要。
+交易所的永续（Hyperliquid、Binance）行情都读统一行情（K 线 Binance 优先、Hyperliquid
+补位，历史比哪一家都长；资金费两家各一列；持仓量、多空比与现货是 Binance 的），按真实币名读、
+换算回这家的合约单位；挂牌、退市和杠杆按这家自己的。这家已下架的，统一行情里之后的行不要。
 
 对齐只有一条规则（防未来函数）：每行数据有"可用时刻"——区间型 series（K 线、OI）的
 时间戳是区间开盘，收盘才可用；时点型 series（资金费率）的时间戳就是结算时刻。目标粒度的
@@ -50,14 +49,14 @@ import polars as pl
 from apilot.constant import MAX_LEVERAGE, InstrumentKind, Interval
 from apilot.datafeed import store
 from apilot.datafeed.universe import (
-    CN_STOCKS,
-    HYPERLIQUID_PERPS,
+    BINANCE_MARKET,
+    LISTINGS,
     RESEARCH_MARKET,
+    RESEARCH_SUFFIX,
     US_STOCK_MARKET,
     US_STOCKS,
     XYZ_PERPS,
     Universe,
-    is_research,
     pools_of,
     resolve_universe,
     trading_days,
@@ -72,10 +71,12 @@ _CALENDARS = {"xyz": "us", "us": "us", "cn": "cn"}
 _DAILY_CLOSES = {"us": ("America/New_York", 16), "cn": ("Asia/Shanghai", 15)}
 # 时间戳就是可用时刻的 series；其余 series 的时间戳是区间开盘，收盘才可用
 _POINT_SERIES = frozenset({"funding"})
-#: Hyperliquid 永续的 K 线 → 它的行实际读的统一行情；其余各类行情读统一行情那个市场的
+#: 交易所永续的 K 线 → 它的行实际读的统一行情；其余各类行情读统一行情那个市场的
 UNIFIED = {
     "kline/1h/hyperliquid": "kline/1h/crypto",
     "kline/1d/hyperliquid": "kline/1d/crypto",
+    "kline/1h/binance": "kline/1h/crypto",
+    "kline/1d/binance": "kline/1d/crypto",
 }
 #: xyz 永续没有自己的行，K 线读美股里同名代码的（``xyz_stock``）。index 里只有日线这条
 #: 记着挂牌表，小时线这条由 ``load_index`` 照它补上
@@ -84,12 +85,12 @@ XYZ_ROWS = {XYZ_PERPS: US_STOCKS, "kline/1h/xyz": "kline/1h/us"}
 #: 之前 20 点到 4 点没有成交
 US_EASTERN = "America/New_York"
 US_OVERNIGHT = timedelta(hours=4)
-#: 只用来合成统一行情的原始来源：它的 coin 不是能回测、能交易的标的
-_SOURCE_ONLY = "binance"
 #: 结算永续持仓的费率列。Hyperliquid 永续按这个顺序取第一个有值的：它自己的，还没有
-#: 资金费的年份（2023-05 之前）用 Binance 的；综合标的反过来，同它的 K 线一样 Binance
-#: 优先。见 ``cash_flows``
+#: 资金费的年份（2023-05 之前）用 Binance 的；Binance 永续和综合标的反过来：Binance 的，
+#: 没有的（还没上 Binance）用 Hyperliquid 的。见 ``cash_flows``
 FUNDING_COLUMNS = ("funding_rate", "binance_funding_rate")
+#: 先取 Binance 费率的标的，id 的结尾
+_BINANCE_FUNDING_FIRST = (RESEARCH_SUFFIX, BINANCE_MARKET.instrument("").id)
 #: 持仓期间收付的现金由这几列算，回测、因子检验和训练总要加载：永续的资金费，股票的分红
 CASH_COLUMNS = (*FUNDING_COLUMNS, "cash_dividend")
 #: 换算合约单位时，价格类的列乘以一个合约是多少枚币，数量类的除以它
@@ -405,10 +406,10 @@ def cash_flows(panel: Panel, frame: pl.DataFrame, price: np.ndarray) -> np.ndarr
     回测逐槽收付、因子检验的多空组合累加，规则只有这一份。一个标的只有其中一种：股票是
     这一槽除息的分红，永续是资金费，费率为正时多头付、为负。
 
-    每个永续按 ``FUNDING_COLUMNS`` 的顺序取第一个有值的费率列，综合标的反过来。小时费率
-    （bar 内均值）乘离上一槽的实际时长：所有标的都没有 bar 的时刻不在时间轴上，那几个小时
-    并进下一槽结算。这个标的缺 bar、别的标的有 bar 的槽位，小时费率沿用上一根、结算合计
-    记 0；真实 bar 上缺费率不结算，现货没有费率。
+    每个永续按 ``FUNDING_COLUMNS`` 的顺序取第一个有值的费率列，Binance 永续和综合标的
+    反过来。小时费率（bar 内均值）乘离上一槽的实际时长：所有标的都没有 bar 的时刻不在时间轴
+    上，那几个小时并进下一槽结算。这个标的缺 bar、别的标的有 bar 的槽位，小时费率沿用上
+    一根、结算合计记 0；真实 bar 上缺费率不结算，现货没有费率。
 
     Args:
         panel: ``frame`` 的坐标。
@@ -424,11 +425,13 @@ def cash_flows(panel: Panel, frame: pl.DataFrame, price: np.ndarray) -> np.ndarr
             values *= hours
         return values
 
-    # 一张矩阵几百 MB：都合进第一张，别的用完就放。综合标的第二列有值就用它，其余标的
-    # 第一列缺值才用
+    # 一张矩阵几百 MB：都合进第一张，别的用完就放。Binance 永续和综合标的第二列有值就
+    # 用它，其余标的第一列缺值才用
     flows, other = map(settled, FUNDING_COLUMNS)
-    research = np.array([is_research(iid) for iid in panel.instrument_ids])
-    np.copyto(flows, other, where=np.where(research, ~np.isnan(other), np.isnan(flows)))
+    binance = np.array(
+        [iid.endswith(_BINANCE_FUNDING_FIRST) for iid in panel.instrument_ids]
+    )
+    np.copyto(flows, other, where=np.where(binance, ~np.isnan(other), np.isnan(flows)))
     del other
     flows *= price
     np.nan_to_num(np.negative(flows, out=flows), copy=False)
@@ -458,66 +461,103 @@ def hyperliquid_coin(name: str) -> tuple[str, int]:
     return (name[1:], 1000) if name.startswith("k") else (name, 1)
 
 
-def composite_id(coin: str) -> str:
-    """Hyperliquid 永续的 coin → 它读的综合标的：``kPEPE`` → ``PEPE-USD-PERP``，
-    ``xyz:SP500`` → ``SPY-USD-STOCK``。"""
-    if coin.startswith("xyz:"):
+#: 交易所（series 的 venue）→ 它的 coin 怎么换成 (真实币名, 一个合约单位是多少枚)
+_REAL_COIN = {"hyperliquid": hyperliquid_coin, "binance": binance_coin}
+
+
+def composite_id(perps: store.Series, coin: str) -> str:
+    """交易所永续的 coin → 它读的综合标的：Hyperliquid 的 ``kPEPE``、Binance 的
+    ``1000PEPE`` → ``PEPE-USD-PERP``，``xyz:SP500`` → ``SPY-USD-STOCK``。
+
+    Args:
+        perps: 这个 coin 所在的 K 线 series。
+        coin: 它里面的 coin。
+    """
+    if perps.path in XYZ_ROWS:
         return US_STOCK_MARKET.instrument(xyz_stock(coin)[0]).id
-    return RESEARCH_MARKET.instrument(hyperliquid_coin(coin)[0]).id
+    return RESEARCH_MARKET.instrument(_REAL_COIN[perps.venue](coin)[0]).id
 
 
-def to_hyperliquid(
-    instruments: list[str], index: Mapping[str, store.Series] | None = None
+def composite_ids(venue: str, index: Mapping[str, store.Series]) -> dict[str, str]:
+    """``venue`` 这家交易所挂牌表里的每个永续（已下架的也在）→ 它读的综合标的。"""
+    return {
+        iid: composite_id(perps, coin)
+        for perps in index.values()
+        if perps.path in LISTINGS[venue]
+        for iid, coin in perps.instrument_ids.items()
+    }
+
+
+def to_exchange(
+    instruments: list[str],
+    venue: str,
+    index: Mapping[str, store.Series] | None = None,
 ) -> list[str]:
-    """实盘在 Hyperliquid 交易的标的：池换成它实盘用的池（``all_top80pct`` →
-    ``top80pct``，``us_top1000`` → ``xyz``），综合标的和美股换成读它行情的永续
-    （``composite_id``），其余原样。标的一一对应；几个池换成同一个的只留一个
-    （``sp500``、``us_top1000`` → ``xyz``）。
+    """实盘在 ``venue`` 这家交易所交易的标的。
+
+    池：成分本来就在这家交易的原样，别的换成 ``Pool.live`` 给这家定的（``all_top80pct``
+    在 Hyperliquid 是 ``top80pct``、在 Binance 是 ``binance_top80pct``，``us_top1000``
+    在 Hyperliquid 是 ``xyz``）；几个池换成同一个的只留一个（``sp500``、``us_top1000`` →
+    ``xyz``）。标的：综合标的、美股和别家交易所的永续，换成这家同一个币的永续
+    （``composite_id``），其余原样，一一对应。
 
     换的前后读的是同一份行情，只差合约单位；池的成分按各自的成交额排名，不一样。
 
     Args:
         instruments: 同 ``load_bars``。
-        index: ``load_index`` 的结果；不给时有要换的标的才去读。
+        venue: 交易所，``LISTINGS`` 的键。
+        index: ``load_index`` 的结果；不给时写的是标的才去读。
 
     Raises:
-        LookupError: 综合标的或股票在 Hyperliquid 上没有在交易的永续（A 股和 A 股的池都
-            没有），或池已经删掉；参数是它的 id 或池名。
+        LookupError: 这家没有在交易的对应永续，或池在这家不能实盘（A 股的池哪家都不能，
+            一家交易所的池不能在另一家），或池已经删掉；参数是它的 id 或池名。
         ValueError: 同 ``pools_of``；或有标的换成了同一个永续：一个合约只有一个净仓，
             分不出两条腿。
     """
     if pools := pools_of(instruments):
-        if pools[0].series == CN_STOCKS:
-            raise LookupError(instruments[0])
-        traded = [p.live or i for p, i in zip(pools, instruments, strict=True)]
+        traded = [
+            name if pool.series in LISTINGS[venue] else pool.live.get(venue)
+            for pool, name in zip(pools, instruments, strict=True)
+        ]
+        if None in traded:
+            raise LookupError(instruments[traded.index(None)])
         return list(dict.fromkeys(traded))
-    composite = (RESEARCH_MARKET.instrument("").id, f"-{InstrumentKind.STOCK}")
-    listed: dict[str, str] = {}
-    if any(i.endswith(composite) for i in instruments):
-        index = index or load_index()
-        listed = {
-            composite_id(coin): iid
-            for perps in index.values()
-            if perps.path in (HYPERLIQUID_PERPS, XYZ_PERPS)
-            for iid, coin in perps.instrument_ids.items()
-            if coin not in perps.delisted
-        }
+    index = index or load_index()
+    listed = {
+        composite_id(perps, coin): iid
+        for perps in index.values()
+        if perps.path in LISTINGS[venue]
+        for iid, coin in perps.instrument_ids.items()
+        if coin not in perps.delisted
+    }
+    # 别家交易所的永续按它读的综合标的找这家的
+    composite = {
+        iid: name
+        for other in LISTINGS
+        if other != venue
+        for iid, name in composite_ids(other, index).items()
+    }
+    suffixes = (RESEARCH_SUFFIX, f"-{InstrumentKind.STOCK}")
+    traded = []
     for i in instruments:
+        name = composite.get(i, i)
         # 标的 id 都带 -，不带的是已经删掉的池
-        if "-" not in i or (i.endswith(composite) and i not in listed):
+        if "-" not in i or (name.endswith(suffixes) and name not in listed):
             raise LookupError(i)
-    traded = [listed.get(i, i) for i in instruments]
+        traded.append(listed.get(name, i))
     if same := [
         i for i, t in zip(instruments, traded, strict=True) if traded.count(t) > 1
     ]:
-        raise ValueError(f"{', '.join(same)} trade the same Hyperliquid contract")
+        raise ValueError(
+            f"{', '.join(same)} trade the same {venue.capitalize()} contract"
+        )
     return traded
 
 
 def load_index(full: dict[str, store.Series] | None = None) -> dict[str, store.Series]:
-    """回测与实盘读的 index：全部 series 去掉 Binance 的原始行情；xyz 永续没有自己的
-    行，美股的日线、小时线各给它一条（``XYZ_ROWS``）：``coins`` 按它的挂牌表补上，起止是
-    那条里同名代码的，那条里没有的代码不给。
+    """回测与实盘读的 index。xyz 永续没有自己的行，美股的日线、小时线各给它一条
+    （``XYZ_ROWS``）：``coins`` 按它的挂牌表补上，起止是那条里同名代码的，那条里没有的
+    代码不给。
 
     美股是综合数据，不受交易所约束，杠杆给平台上限。桶里留着 1：0.6.0 也读它，又不许做空股票。
 
@@ -526,7 +566,7 @@ def load_index(full: dict[str, store.Series] | None = None) -> dict[str, store.S
     """
     if full is None:
         full = store.load_index(store.PublicStore())
-    index = {p: s for p, s in full.items() if s.venue != _SOURCE_ONLY}
+    index = dict(full)
     for path, source in XYZ_ROWS.items():
         if stocks := index.get(source):
             leverage = dict.fromkeys(stocks.coins, MAX_LEVERAGE)
@@ -553,11 +593,11 @@ def rows_of(
     series: store.Series, coin: str, index: Mapping[str, store.Series]
 ) -> tuple[store.Series, str, int]:
     """一条 K 线 series 里一个 coin 的行实际从哪条 series 的哪个 coin 读，一个合约单位
-    是那边的几份：Hyperliquid 永续是统一行情（``kPEPE`` 是 1000 枚 PEPE），xyz 永续是
-    同粒度的美股行情（``xyz:SP500`` 是 10 份 SPY）。其余各类行情读这条 series 所在市场的
-    （``companion``），币名也是这里给的。"""
+    是那边的几份：交易所的永续是统一行情（Hyperliquid 的 ``kPEPE``、Binance 的
+    ``1000PEPE`` 都是 1000 枚 PEPE），xyz 永续是同粒度的美股行情（``xyz:SP500`` 是 10 份
+    SPY）。其余各类行情读这条 series 所在市场的（``companion``），币名也是这里给的。"""
     if series.path in UNIFIED:
-        return index[UNIFIED[series.path]], *hyperliquid_coin(coin)
+        return index[UNIFIED[series.path]], *_REAL_COIN[series.venue](coin)
     if series.path in XYZ_ROWS:
         return index[XYZ_ROWS[series.path]], *xyz_stock(coin)
     return series, coin, 1

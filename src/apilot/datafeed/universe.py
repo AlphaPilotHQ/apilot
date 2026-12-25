@@ -1,9 +1,10 @@
 """预定义池：成分按历史日线计算，或取指数当时的成分，不保存另一份派生数据。
 
-``top*pct`` 按 Hyperliquid 永续排名；``all_top*pct`` 按综合行情（统一行情，
-``{币}-USD-PERP``）排名，历史更长，实盘时换成同一档的 Hyperliquid 池；``xyz`` 是 xyz 上
-标的为美股的永续，不排名；``us_top1000`` 是按成交额排名的前 1000 只美股（不含 ETF），
-``sp500``、``nasdaq100`` 是标普 500、纳斯达克 100 当时的成分，实盘时都换成 ``xyz``。
+``top*pct`` 按 Hyperliquid 永续排名，``binance_top*pct`` 按 Binance USDT 永续排名；
+``all_top*pct`` 按综合行情（统一行情，``{币}-USD-PERP``）排名，历史更长，实盘时换成所在
+交易所同一档的池；``xyz`` 是 xyz 上标的为美股的永续，不排名；``us_top1000`` 是按成交额排名的
+前 1000 只美股（不含 ETF），``sp500``、``nasdaq100`` 是标普 500、纳斯达克 100 当时的成分，
+实盘时都换成 ``xyz``。
 
 ``csi300``、``csi500``、``csi1000`` 是沪深 300、中证 500、中证 1000 当时的成分，不能实盘。A 股
 不按成交额排名：2016-03 至 2026-12 成交额前 300 每年换掉一半、每月等权亏 63%，同期沪深 300
@@ -12,7 +13,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import polars as pl
@@ -30,6 +32,8 @@ _COUNT_BUFFER = 10
 RESEARCH_MARKET = store.MarketSpec(InstrumentKind.PERP, "USD")
 #: 综合标的 id 的结尾
 RESEARCH_SUFFIX = RESEARCH_MARKET.instrument("").id
+#: Binance USDT 永续的市场：标的 id 是 ``{合约代码去掉 USDT}-USDT-PERP``
+BINANCE_MARKET = store.MarketSpec(InstrumentKind.PERP, "USDT")
 
 
 @dataclass(frozen=True)
@@ -40,7 +44,8 @@ class Pool:
         top: 按 30 根日线的日均成交额从高到低取前百分之几（``by_count`` 时是前几只）；
             百分比的 100 是全部，不排名。
         series: 排名用的日线，成分都是它里面的 coin。
-        live: 实盘时换成的池；成分本身就在交易所交易的、不能实盘的（A 股）为 None。
+        live: 交易所（``LISTINGS`` 的键）→ 在那家实盘时换成的池。成分本身就在那家交易的
+            不用写；哪家都没有的（A 股）不能实盘。
         by_count: ``top`` 是只数：股票能取到日线的家数随年份变化很大（非 ETF 2016 年约
             4,550 只、2022 年约 8,480 只、现在约 6,920 只，数据源早年缺后来退市的公司），
             按百分比取的话池子大小跟着数据覆盖变。
@@ -49,7 +54,7 @@ class Pool:
 
     top: int
     series: str
-    live: str | None = None
+    live: Mapping[str, str] = field(default_factory=dict)
     by_count: bool = False
     index_name: str | None = None
 
@@ -61,6 +66,8 @@ class Pool:
 
 #: Hyperliquid 永续的日线：它的池按它排名，综合标的按它找同一个币的永续
 HYPERLIQUID_PERPS = "kline/1d/hyperliquid"
+#: Binance USDT 永续的日线，用法同上
+BINANCE_PERPS = "kline/1d/binance"
 _RESEARCH = "kline/1d/crypto"
 #: xyz 上标的是美股的永续：没有自己的行，index 里只记哪些在挂、各自的杠杆
 XYZ_PERPS = "kline/1d/xyz"
@@ -71,17 +78,27 @@ CN_STOCKS = "kline/1d/cn"
 #: 2025-10 至 2026-12 收盘比的中位数 SP500 / SPY 10.03、XYZ100 / QQQ 41.09
 XYZ_INDEXES = {"xyz:SP500": ("SPY", 10), "xyz:XYZ100": ("QQQ", 41)}
 US_STOCK_MARKET = store.MarketSpec(InstrumentKind.STOCK, "USD")
+#: 交易所（gateway 的 ``venue``）→ 记着它挂牌表的日线：在挂哪些永续、何时下架、各自的杠杆
+LISTINGS = {
+    "hyperliquid": (HYPERLIQUID_PERPS, XYZ_PERPS),
+    "binance": (BINANCE_PERPS,),
+}
 #: 池名 → 定义；按成交额排名的每套三档嵌套
 UNIVERSES: dict[str, Pool] = {
     **{f"top{top}pct": Pool(top, HYPERLIQUID_PERPS) for top in (80, 50, 20)},
+    **{f"binance_top{top}pct": Pool(top, BINANCE_PERPS) for top in (80, 50, 20)},
     **{
-        f"all_top{top}pct": Pool(top, _RESEARCH, live=f"top{top}pct")
+        f"all_top{top}pct": Pool(
+            top,
+            _RESEARCH,
+            live={"hyperliquid": f"top{top}pct", "binance": f"binance_top{top}pct"},
+        )
         for top in (80, 50, 20)
     },
     "xyz": Pool(100, XYZ_PERPS),
-    "us_top1000": Pool(1000, US_STOCKS, live="xyz", by_count=True),
+    "us_top1000": Pool(1000, US_STOCKS, live={"hyperliquid": "xyz"}, by_count=True),
     **{
-        name: Pool(100, US_STOCKS, live="xyz", index_name=name)
+        name: Pool(100, US_STOCKS, live={"hyperliquid": "xyz"}, index_name=name)
         for name in ("sp500", "nasdaq100")
     },
     **{
@@ -114,11 +131,6 @@ def xyz_stock(coin: str) -> tuple[str, int]:
     """xyz 永续的 coin → (它读的美股代码, 一个合约单位是几股)：``xyz:AAPL`` →
     ``("AAPL", 1)``；指数永续读跟踪那个指数的 ETF，``xyz:SP500`` → ``("SPY", 10)``。"""
     return XYZ_INDEXES.get(coin) or (coin.removeprefix("xyz:"), 1)
-
-
-def is_research(instrument: str) -> bool:
-    """综合行情的标的：不在交易所挂牌，实盘时要换成交易所的。"""
-    return instrument.endswith(RESEARCH_SUFFIX)
 
 
 @dataclass(frozen=True)
