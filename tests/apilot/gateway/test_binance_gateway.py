@@ -1,4 +1,5 @@
-"""Binance gateway：挂牌筛选、签名、IOC 下单与回执、按 client id 核实、错误分类。"""
+"""Binance gateway：挂牌筛选、签名、两种账户各走哪套接口、IOC 下单与回执、按 client id
+核实、错误分类。"""
 
 import json
 import time
@@ -8,7 +9,13 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import requests
 from apilot.constant import MAX_LEVERAGE, Offset, Side, Status
-from apilot.gateway.binance import Binance, BinanceKey, BinanceRejectedError
+from apilot.gateway.binance import (
+    _CLASSIC,
+    _UNIFIED,
+    Binance,
+    BinanceKey,
+    BinanceRejectedError,
+)
 from apilot.gateway.errors import (
     ExchangeError,
     OperationFailedError,
@@ -87,11 +94,13 @@ class _Session:
         return outcome
 
 
-def _gateway(*outcomes) -> Binance:
-    """挂牌表已经加载好的 gateway，之后的请求按 ``outcomes`` 回放。"""
+def _gateway(*outcomes, api=_CLASSIC) -> Binance:
+    """挂牌表已经加载好、账户种类已经问过的 gateway，之后的请求按 ``outcomes`` 回放。"""
     gateway = Binance()
     gateway.session = _Session(_response(200, EXCHANGE_INFO))
     gateway.universe()
+    if api:
+        gateway._apis[KEY.api_key] = api
     gateway.session = _Session(*outcomes)
     return gateway
 
@@ -167,7 +176,7 @@ def test_signed_request_matches_the_signature_example_in_the_official_docs(
 
     gateway._send(
         "POST",
-        "/api/v3/order",
+        "https://api.binance.com/api/v3/order",
         {
             "symbol": "LTCBTC",
             "side": "BUY",
@@ -202,13 +211,14 @@ def test_signed_request_matches_the_signature_example_in_the_official_docs(
     ],
 )
 def test_transient_failure_is_resent_on_queries_and_surfaces_as_unknown(failure):
+    url = "https://fapi.binance.com/fapi/v3/account"
     gateway = _gateway(failure, _response(200, {"totalMarginBalance": "1"}))
-    assert gateway._get("/fapi/v3/account", KEY) == {"totalMarginBalance": "1"}
+    assert gateway._get(url, KEY) == {"totalMarginBalance": "1"}
     assert len(gateway.session.calls) == 2
 
     gateway = _gateway(*[failure] * 4)
     with pytest.raises(OperationFailedError):
-        gateway._get("/fapi/v3/account", KEY)
+        gateway._get(url, KEY)
     assert len(gateway.session.calls) == 4
 
 
@@ -224,6 +234,84 @@ def test_rejection_with_an_error_code_is_not_resent():
 
 
 # ---------------------------------------------------------------- 账户
+
+
+@pytest.mark.parametrize(
+    ("unified", "account", "urls"),
+    [
+        (
+            False,
+            {"totalMarginBalance": "95.5", "availableBalance": "60.25"},
+            [
+                "https://fapi.binance.com/fapi/v3/positionRisk",
+                "https://fapi.binance.com/fapi/v3/account",
+            ],
+        ),
+        (
+            True,
+            # accountEquity 是打过抵押折扣的，净值取没打折的 actualEquity
+            {
+                "accountEquity": "95.4",
+                "actualEquity": "95.5",
+                "totalAvailableBalance": "60.25",
+            },
+            [
+                "https://papi.binance.com/papi/v1/um/positionRisk",
+                "https://papi.binance.com/papi/v1/account",
+            ],
+        ),
+    ],
+    ids=["classic", "unified"],
+)
+def test_account_kind_is_asked_once_and_picks_the_api(unified, account, urls):
+    """统一账户不认合约钱包的接口（-2015），反过来也是：走错一套，这个账户读不了也下不了单。"""
+    gateway = _gateway(
+        _response(200, {"isPortfolioMarginRetailEnabled": unified}),
+        _response(200, []),
+        _response(200, account),
+        _response(200, []),
+        api=None,
+    )
+
+    _, balance = gateway.holdings(KEY)
+    gateway.positions(KEY)
+
+    assert (balance.total, balance.available) == (Decimal("95.5"), Decimal("60.25"))
+    assert [url.partition("?")[0] for url in gateway.session.urls] == [
+        "https://api.binance.com/sapi/v1/account/info",
+        *urls,
+        urls[0],
+    ]
+
+
+def test_unified_account_trades_through_its_own_api():
+    """统一账户只有全仓，没有改保证金模式的接口；client id 最长 32 个字符，执行层的 34 个
+    字符原样发会被拒。"""
+    cloid = "0xa1707100" + "ab" * 12
+    gateway = _gateway(
+        _response(200, {"leverage": 5}),
+        _response(200, _receipt("FILLED", "0.012", "49341.40")),
+        _response(200, _receipt("FILLED", "0.012", "49341.40")),
+        api=_UNIFIED,
+    )
+
+    gateway.update_leverage(KEY, BTC)
+    gateway.create_order(KEY, _order(Side.BUY, "0.012"), MID)
+    gateway.fetch_order(KEY, BTC, cloid)
+
+    sent = [
+        (
+            method,
+            path,
+            params.get("newClientOrderId") or params.get("origClientOrderId"),
+        )
+        for method, path, params, _ in gateway.session.calls
+    ]
+    assert sent == [
+        ("POST", "/papi/v1/um/leverage", None),
+        ("POST", "/papi/v1/um/order", "a1707100" + "ab" * 12),
+        ("GET", "/papi/v1/um/order", "a1707100" + "ab" * 12),
+    ]
 
 
 def test_positions_are_signed_and_balance_total_is_the_account_equity():
@@ -304,15 +392,6 @@ def test_prepare_switches_a_hedge_mode_account_to_one_way(config, posts):
     assert sent[1:] == [("POST", "/fapi/v1/positionSide/dual", "false")] * posts
 
 
-def test_prepare_refuses_a_multi_assets_account():
-    """联合保证金下净值按多种资产折算，和按 USDT 算的权重对不上。"""
-    gateway = _gateway(
-        _response(200, {"dualSidePosition": False, "multiAssetsMargin": True})
-    )
-    with pytest.raises(ExchangeError, match="multi-assets"):
-        gateway.prepare(KEY)
-
-
 def test_update_leverage_sets_cross_margin_and_the_platform_leverage():
     """全仓已经是全仓时交易所报 -4046，不算失败；别的拒绝（逐仓有仓位）要抛出来，这张单不发。"""
     unchanged = _response(400, {"code": -4046, "msg": "No need to change margin type."})
@@ -354,7 +433,8 @@ def test_buy_is_an_ioc_limit_at_the_protect_price_on_the_tick_and_lot_grid():
         "quantity": "0.012",
         "price": "49834.7",
         "reduceOnly": "false",
-        "newClientOrderId": "0xa1707100" + "ab" * 12,
+        # 去掉 0x：统一账户最长只收 32 个字符，两种账户发同一个
+        "newClientOrderId": "a1707100" + "ab" * 12,
         "newOrderRespType": "RESULT",
         "recvWindow": "5000",
     }
@@ -441,5 +521,5 @@ def test_fetch_order_tells_unknown_from_unfinished():
     assert (path, params["symbol"], params["origClientOrderId"]) == (
         "/fapi/v1/order",
         "BTCUSDT",
-        cloid,
+        cloid.removeprefix("0x"),
     )
