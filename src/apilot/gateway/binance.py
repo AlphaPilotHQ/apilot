@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Any
 from urllib.parse import urlencode
 
@@ -351,7 +351,10 @@ class Binance:
         slippage = min(request.slippage, listing.price_band / 2)
         is_buy = request.side is Side.BUY
         price = mid * (1 + slippage if is_buy else 1 - slippage)
-        price = price // listing.tick_size * listing.tick_size
+        # 买价向下、卖价向上取到价格步长：取整只收紧保护价，不放宽
+        price = (price / listing.tick_size).to_integral_value(
+            ROUND_FLOOR if is_buy else ROUND_CEILING
+        ) * listing.tick_size
         quantity = request.quantity // listing.quantity_step * listing.quantity_step
         if quantity == 0:
             raise OrderNotSentError(

@@ -375,8 +375,9 @@ def test_exit_slippage_wider_than_the_price_band_is_narrowed():
     )
 
     params = gateway.session.calls[0][2]
-    # 只用限价范围的一半：49341.35 × (1 − 0.015) = 48601.22975
-    assert (params["price"], params["reduceOnly"]) == ("48601.2", "true")
+    # 只用限价范围的一半：49341.35 × (1 − 0.015) = 48601.22975；卖价向上取到 0.1，
+    # 向下取就比设定的滑点多让了一个价格步长（步长粗的币上是 20bp）
+    assert (params["price"], params["reduceOnly"]) == ("48601.3", "true")
 
 
 def test_partial_fill_is_a_cancelled_receipt_with_the_filled_quantity():
