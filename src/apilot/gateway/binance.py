@@ -40,6 +40,7 @@ from apilot.gateway.errors import (
 #: 行情与挂牌表，两种账户共用
 _MARKET_URL = "https://fapi.binance.com"
 _ACCOUNT_INFO_URL = "https://api.binance.com/sapi/v1/account/info"
+_SPOT_ACCOUNT_URL = "https://api.binance.com/api/v3/account"
 _TIMEOUT_S = 10
 # 查询遇到瞬态故障原样重发的次数与间隔；下单不重发
 _RETRIES = 3
@@ -297,6 +298,11 @@ class Binance:
         }
 
     # --- Gateway 契约：账户事实 ---
+
+    def uid(self, key: BinanceKey) -> str:
+        """这把 key 所在账户的编号。一个账户能建多把 key，子账户各有自己的编号：两把 key
+        是不是同一个账户看它。"""
+        return str(self._get(_SPOT_ACCOUNT_URL, key, omitZeroBalances="true")["uid"])
 
     def positions(self, key: BinanceKey) -> dict[str, models.PositionData]:
         """全部非零持仓。
