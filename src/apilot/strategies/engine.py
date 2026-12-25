@@ -43,9 +43,6 @@ logger = logging.getLogger(__name__)
 # 净仓浮点比较容差。
 _POS_EPS: float = 1e-12
 
-# 交易所最小下单名义（Hyperliquid 全站 $10）。低于它的调仓单交易所必拒，只有全平豁免。
-MIN_ORDER_NOTIONAL: float = 10.0
-
 STOCK_SUFFIX = f"-{InstrumentKind.STOCK}"
 #: A 股融券受限，是市场本身的规则；美股可以做空，实盘换成 xyz 永续
 _LONG_ONLY = (f"-{InstrumentKind.SPOT}", f"-CNY{STOCK_SUFFIX}")
@@ -391,6 +388,7 @@ def plan_positions(
     equity: float,
     steps: Mapping[str, float],
     leverage: Mapping[str, int],
+    min_notional: Mapping[str, float],
 ) -> tuple[dict[str, float], dict[str, float]]:
     """把目标权重换成调仓后的仓位，回测与实盘同一口径。
 
@@ -406,6 +404,7 @@ def plan_positions(
         equity: 账户权益。
         steps: 各标的的数量步长。
         leverage: 各标的开仓用的杠杆。
+        min_notional: 各标的一张调仓单最少的名义额。
 
     Returns:
         ``(调仓后的仓位, 没调到目标的腿 → 原目标仓位)``。前者含全部持仓与目标涉及的腿，
@@ -421,8 +420,8 @@ def plan_positions(
     held = {s for s, p in positions.items() if abs(p) > _POS_EPS}
     targets: dict[str, float] = {}
     planned: dict[str, float] = {}
-    # 要加仓的腿 → (价格, 数量步长)
-    adds: dict[str, tuple[float, float]] = {}
+    # 要加仓的腿 → (价格, 数量步长, 最小下单额)
+    adds: dict[str, tuple[float, float, float]] = {}
     # 减完剩下的权益、加仓要用的资金
     free, want = equity, 0.0
 
@@ -446,25 +445,26 @@ def plan_positions(
 
         # 减：反手与目标为 0 是全平，同向减仓不到最小下单额就不减
         kept = pos if pos * target > 0 else 0.0
-        if abs(target - kept) * price >= MIN_ORDER_NOTIONAL:
+        minimum = min_notional[instrument_id]
+        if abs(target - kept) * price >= minimum:
             if abs(target) < abs(kept):
                 kept = target
             else:
-                adds[instrument_id] = (price, size_step)
+                adds[instrument_id] = (price, size_step, minimum)
                 want += abs(target - kept) * price * margin
         planned[instrument_id] = kept
         free -= abs(kept) * price * margin
 
     # 加：剩下的权益不够分，加仓量等比例缩小，缩到不到最小下单额的不加
     free = max(free, 0.0)
-    for instrument_id, (price, size_step) in adds.items():
+    for instrument_id, (price, size_step, minimum) in adds.items():
         kept, target = planned[instrument_id], targets[instrument_id]
         if want > free * (1 + 1e-9):
             target = copysign(
                 floor_to(abs(kept) + abs(target - kept) * free / want, size_step),
                 target,
             )
-        if abs(target - kept) * price >= MIN_ORDER_NOTIONAL:
+        if abs(target - kept) * price >= minimum:
             planned[instrument_id] = target
 
     skipped = {

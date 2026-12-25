@@ -24,7 +24,13 @@ from requests.exceptions import ChunkedEncodingError, Timeout
 from requests.exceptions import ConnectionError as RequestsConnectionError
 
 from apilot import models
-from apilot.constant import MAX_LEVERAGE, InstrumentKind, Side, Status
+from apilot.constant import (
+    MAX_LEVERAGE,
+    MIN_ORDER_NOTIONAL,
+    InstrumentKind,
+    Side,
+    Status,
+)
 from apilot.gateway.errors import (
     ExchangeError,
     OperationFailedError,
@@ -127,6 +133,8 @@ class _Listing:
     symbol: str
     quantity_step: Decimal
     tick_size: Decimal
+    #: 一张单最少的名义额：多数合约 5 美元，BTC 50；比平台的下限低的按平台的
+    min_notional: Decimal
     #: 限价最多偏离标记价的比例（PERCENT_PRICE 上下两侧里小的那个）
     price_band: Decimal
 
@@ -139,6 +147,9 @@ def _listing(row: dict) -> _Listing:
         symbol=row["symbol"],
         quantity_step=Decimal(filters["LOT_SIZE"]["stepSize"]),
         tick_size=Decimal(filters["PRICE_FILTER"]["tickSize"]),
+        min_notional=max(
+            Decimal(MIN_ORDER_NOTIONAL), Decimal(filters["MIN_NOTIONAL"]["notional"])
+        ),
         price_band=min(
             Decimal(percent["multiplierUp"]) - 1, 1 - Decimal(percent["multiplierDown"])
         ),
@@ -280,6 +291,7 @@ class Binance:
                 instrument=listing.instrument,
                 quantity_step=listing.quantity_step,
                 leverage=MAX_LEVERAGE,
+                min_notional=listing.min_notional,
             )
             for instrument_id, listing in self._load_listings().items()
         }

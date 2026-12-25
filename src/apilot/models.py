@@ -5,7 +5,7 @@ from dataclasses import fields as dataclass_fields
 from datetime import datetime as dt  # BarData / TradeData 有同名字段 datetime
 from decimal import Decimal
 
-from .constant import InstrumentKind, Offset, Side, Status
+from .constant import MIN_ORDER_NOTIONAL, InstrumentKind, Offset, Side, Status
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +29,8 @@ class Market:
     quantity_step: Decimal
     #: 开仓押的保证金 = 名义 / leverage；钱全押在这一仓里的现货与只能逐仓的永续是 1
     leverage: int
+    #: 一张调仓单最少的名义额，比它小的交易所必拒；全平不受限
+    min_notional: Decimal = Decimal(MIN_ORDER_NOTIONAL)
 
 
 # --- 交易所事实：只由 gateway 构造，execution 只读 ---

@@ -129,6 +129,33 @@ def test_leg_below_min_order_notional_is_reported_as_skipped():
     assert plan["skipped"] == [{"symbol": BTC, "side": "buy", "volume": 0.05}]
 
 
+def test_min_order_notional_is_the_markets_own():
+    """币安的 BTC 一单至少 50 美元，别的合约 10 美元。都按 10 美元算，BTC 的小调仓每一轮
+    都会发出去、被交易所拒掉，运行页上就是每小时一次「执行失败」。"""
+    markets = {
+        BTC: Market(
+            Instrument("BTC", "USDC", InstrumentKind.PERP),
+            Decimal("0.1"),
+            3,
+            Decimal(50),
+        ),
+        ETH: Market(Instrument("ETH", "USDC", InstrumentKind.PERP), Decimal("0.1"), 3),
+    }
+
+    plan = plan_targets(
+        {BTC: 0.03, ETH: 0.03},
+        {},
+        Decimal(1000),
+        dict.fromkeys(markets, Decimal(100)),
+        markets,
+        markets,
+    )
+
+    # 两条腿各 30 美元
+    assert plan["targets"] == {BTC: 0.0, ETH: 0.3}
+    assert plan["skipped"] == [{"symbol": BTC, "side": "buy", "volume": 0.3}]
+
+
 def test_margin_shortfall_shrinks_the_add_instead_of_failing():
     """实盘保证金不够不报错：交易所降了杠杆，原本开得出的权重也会超。
 

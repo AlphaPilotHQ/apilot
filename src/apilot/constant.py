@@ -42,6 +42,10 @@ FRICTION_RATE = 0.0003
 #: （``Market.leverage``）。
 MAX_LEVERAGE = 5
 
+#: 一张调仓单最少的名义额（美元），全平不受限。Hyperliquid 全站是这个数，回测也按它；
+#: 交易所对某个合约要求更高时以交易所的为准（``Market.min_notional``）。
+MIN_ORDER_NOTIONAL = 10.0
+
 #: 回测与实盘统一的策略可用历史深度（根，按网格的时间槽数）。回测在 start 之前、实盘在
 #: 决策 bar 之前都至少加载这么多根（``bars.bars_span``）。策略读到的每个值连同它的回看
 #: 都要装进这么多根：装不下的值实盘窗口不全、回测是全的，两边会静默算出不同的数，

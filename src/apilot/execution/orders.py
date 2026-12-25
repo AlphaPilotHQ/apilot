@@ -55,6 +55,7 @@ def plan_targets(
         float(equity),
         {iid: float(market.quantity_step) for iid, market in markets.items()},
         {iid: market.leverage for iid, market in markets.items()},
+        {iid: float(market.min_notional) for iid, market in markets.items()},
     )
     return {
         "signals": [

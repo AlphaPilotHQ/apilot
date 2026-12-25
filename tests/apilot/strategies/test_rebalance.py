@@ -7,7 +7,7 @@ from typing import ClassVar
 
 import polars as pl
 import pytest
-from apilot.constant import Interval, Offset, Side
+from apilot.constant import MIN_ORDER_NOTIONAL, Interval, Offset, Side
 from apilot.strategies.engine import plan_positions
 from apilot.strategies.strategy import Strategy
 
@@ -368,6 +368,7 @@ def _plan(
         equity,
         dict.fromkeys(prices, 1e-5),
         {i: 1 if i.endswith("-SPOT") else 3 for i in prices},
+        dict.fromkeys(prices, MIN_ORDER_NOTIONAL),
     )
 
 

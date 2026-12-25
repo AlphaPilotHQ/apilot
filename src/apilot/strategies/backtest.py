@@ -12,7 +12,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 import polars as pl
 
-from apilot.constant import DEFAULT_WARMUP_BARS, FRICTION_RATE, Interval, Offset, Side
+from apilot.constant import (
+    DEFAULT_WARMUP_BARS,
+    FRICTION_RATE,
+    MIN_ORDER_NOTIONAL,
+    Interval,
+    Offset,
+    Side,
+)
 from apilot.datafeed.bars import (
     CASH_COLUMNS,
     Bars,
@@ -127,6 +134,7 @@ class BacktestEngine:
         self.capital = float(capital)
         self.friction_rate = float(friction_rate)
         self._steps = dict.fromkeys(grid.instrument_ids, float(size))
+        self._min_notional = dict.fromkeys(grid.instrument_ids, MIN_ORDER_NOTIONAL)
 
         self.cash = self.capital
         # 手续费、资金费、分红对权益的累计贡献，付出为负
@@ -171,6 +179,7 @@ class BacktestEngine:
                     self._equity(prices),
                     self._steps,
                     grid.leverage,
+                    self._min_notional,
                 )
                 self._require_margin(weights)
                 self._fill_targets(targets, prices, now)

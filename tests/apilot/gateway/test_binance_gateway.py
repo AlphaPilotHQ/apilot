@@ -29,7 +29,7 @@ PEPE = "1000PEPE-USDT-PERP"
 MID = Decimal("49341.35")
 
 
-def _symbol(symbol, base, *, step, tick, band, **overrides) -> dict:
+def _symbol(symbol, base, *, step, tick, band, notional="5", **overrides) -> dict:
     """exchangeInfo 里的一个合约，默认是在交易的 USDT 本位加密永续。"""
     return {
         "symbol": symbol,
@@ -42,6 +42,7 @@ def _symbol(symbol, base, *, step, tick, band, **overrides) -> dict:
             {"filterType": "PRICE_FILTER", "tickSize": tick},
             {"filterType": "LOT_SIZE", "stepSize": step},
             {"filterType": "MARKET_LOT_SIZE", "stepSize": "9"},
+            {"filterType": "MIN_NOTIONAL", "notional": notional},
             {
                 "filterType": "PERCENT_PRICE",
                 "multiplierUp": str(1 + Decimal(band)),
@@ -54,7 +55,9 @@ def _symbol(symbol, base, *, step, tick, band, **overrides) -> dict:
 
 EXCHANGE_INFO = {
     "symbols": [
-        _symbol("BTCUSDT", "BTC", step="0.001", tick="0.10", band="0.03"),
+        _symbol(
+            "BTCUSDT", "BTC", step="0.001", tick="0.10", band="0.03", notional="50"
+        ),
         _symbol("1000PEPEUSDT", "1000PEPE", step="1", tick="0.0000001", band="0.15"),
         _symbol("AAPLUSDT", "AAPL", step="0.01", tick="0.01", band="0.1")
         | {"contractType": "TRADIFI_PERPETUAL", "underlyingType": "EQUITY"},
@@ -157,6 +160,8 @@ def test_universe_keeps_only_trading_usdt_crypto_perpetuals():
     # 数量步长取限价单的（LOT_SIZE），不是市价单的；杠杆是平台的总仓位上限
     assert markets[BTC].quantity_step == Decimal("0.001")
     assert markets[PEPE].leverage == MAX_LEVERAGE
+    # BTC 一单至少 50 美元，照它算；PEPE 只要 5 美元，仍按平台的 10 美元（和回测一致）
+    assert (markets[BTC].min_notional, markets[PEPE].min_notional) == (50, 10)
 
 
 def test_mid_is_the_average_of_best_bid_and_ask_and_one_sided_books_have_none():
