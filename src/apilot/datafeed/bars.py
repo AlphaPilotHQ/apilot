@@ -499,7 +499,7 @@ def to_exchange(
     在 Hyperliquid 是 ``top80pct``、在 Binance 是 ``binance_top80pct``，``us_top1000``
     在 Hyperliquid 是 ``xyz``）；几个池换成同一个的只留一个（``sp500``、``us_top1000`` →
     ``xyz``）。标的：综合标的、美股和别家交易所的永续，换成这家同一个币的永续
-    （``composite_id``），其余原样，一一对应。
+    （``composite_id``），这家自己的原样，一一对应。
 
     换的前后读的是同一份行情，只差合约单位；池的成分按各自的成交额排名，不一样。
 
@@ -509,8 +509,9 @@ def to_exchange(
         index: ``load_index`` 的结果；不给时写的是标的才去读。
 
     Raises:
-        LookupError: 这家没有在交易的对应永续，或池在这家不能实盘（A 股的池哪家都不能，
-            一家交易所的池不能在另一家），或池已经删掉；参数是它的 id 或池名。
+        LookupError: 这家没有在交易的对应永续（别家的现货在这家也没有对应的），或池在
+            这家不能实盘（A 股的池哪家都不能，一家交易所的池不能在另一家），或池已经删掉；
+            参数是它的 id 或池名。
         ValueError: 同 ``pools_of``；或有标的换成了同一个永续：一个合约只有一个净仓，
             分不出两条腿。
     """
@@ -538,11 +539,20 @@ def to_exchange(
         for iid, name in composite_ids(other, index).items()
     }
     suffixes = (RESEARCH_SUFFIX, f"-{InstrumentKind.STOCK}")
+    # 一家交易所自己的标的都用它的结算币报价
+    own = tuple(
+        store.MarketSpec(kind, perps.market.quote).instrument("").id
+        for perps in index.values()
+        if perps.path in LISTINGS[venue]
+        for kind in InstrumentKind
+    )
     traded = []
     for i in instruments:
         name = composite.get(i, i)
         # 标的 id 都带 -，不带的是已经删掉的池
-        if "-" not in i or (name.endswith(suffixes) and name not in listed):
+        if "-" not in i or (
+            name not in listed if name.endswith(suffixes) else not i.endswith(own)
+        ):
             raise LookupError(i)
         traded.append(listed.get(name, i))
     if same := [

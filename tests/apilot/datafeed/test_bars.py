@@ -947,10 +947,21 @@ def test_live_runs_trade_the_exchange_counterparts_of_composite_data() -> None:
     assert bars.to_exchange(["1000PEPE-USDT-PERP"], "hyperliquid", index) == [
         "kPEPE-USDC-PERP"
     ]
-    # Binance 没上的、已下架的，美股，和按另一家交易所排名的池
-    for gone in ("HYPE-USDC-PERP", "LUNA-USD-PERP", "sp500", "xyz", "top20pct"):
+    # Binance 没上的、已下架的，美股，按另一家交易所排名的池，和 Hyperliquid 的现货：
+    # 现货放行的话，开了实盘每一轮都因为挂牌表里没有它报错
+    for gone in (
+        "HYPE-USDC-PERP",
+        "LUNA-USD-PERP",
+        "sp500",
+        "xyz",
+        "top20pct",
+        "HYPE-USDC-SPOT",
+    ):
         with pytest.raises(LookupError, match=gone):
             bars.to_exchange([gone], "binance", index)
+    assert bars.to_exchange(["HYPE-USDC-SPOT"], "hyperliquid", index) == [
+        "HYPE-USDC-SPOT"
+    ]
     with pytest.raises(LookupError, match="binance_top20pct"):
         bars.to_exchange(["binance_top20pct"], "hyperliquid", index)
 
