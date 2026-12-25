@@ -31,7 +31,7 @@
 
 ## Nasdaq 给的市值
 
-[Nasdaq 股票筛选器](https://www.nasdaq.com/market-activity/stocks/screener)给的市值除以价格，应该等于整家公司的股数。2026-12-24 拿 241 个有年报股数可比的外国公司代码核过，折算拆股以后差 20% 以上的是下面前三家，后三家是另外查出来的。表里 Nasdaq 的股数是 2026-12-10 取的。
+[Nasdaq 股票筛选器](https://www.nasdaq.com/market-activity/stocks/screener)给的市值除以价格，应该等于整家公司的股数。2026-12-24 拿 241 个有年报股数可比的外国公司代码核过，折算拆股以后差 20% 以上的是下面前三家，其余是另外查出来的。表里 Nasdaq 的股数是 2026-12-10 取的。
 
 | 公司 | Nasdaq 市值 ÷ 价格 | 应该是 |
 |---|---|---|
@@ -41,6 +41,9 @@
 | 力拓 RIO | 1,256,038,584 | 约 16.24 亿，[年报](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000863064/ifrs-full/WeightedAverageShares.json>)算每股收益用的整个集团的股数。Nasdaq 的和伦敦上市那家的封面股数（1,256,010,314）几乎一样，不含澳大利亚上市的；报表里的营收、利润都是整个集团的，两个配在一起，估值会偏低 |
 | Klarna KLAR | 705,644,499 | 377,507,910，[2025 年年报](https://www.sec.gov/Archives/edgar/data/2003292/000200329226000007/klar-20251231.htm)的普通股。另有 328,136,589 股 B 类股只有投票权、没有分红权，两个数加起来正好是 Nasdaq 的 |
 | 昂跑 ONON | 603,431,070 | 约 3.31 亿，[2025 年年报](https://www.sec.gov/Archives/edgar/data/1858985/000185898526000008/onholdingag-20251231.htm)的 A 类股 296,873,353 股，加上 B 类股 341,241,680 股的十分之一：B 类股面值是 A 类的十分之一，[分红也按面值分](https://www.sec.gov/Archives/edgar/data/1858985/000185898524000012/exhibit21_descriptionofsec.htm)。Nasdaq 的接近两类直接相加的 6.38 亿，推断是没有折 |
+| 威廉姆斯 WMB | 2,539,753,027 | 1,250,202,516，[季报封面](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000107263/dei/EntityCommonStockSharesOutstanding.json>)的普通股数。多出的 1,289,550,511 约等于已发行股数（含库存股），推断是两个数加在了一起 |
+| 尚乘数科 HKD | 126,163,971 | 315,409,927 份存托股份。[年报](https://www.stocktitan.net/sec-filings/HKD/20-f-amtd-digital-inc-files-annual-report-foreign-issuer-2b0b211c83fc.html)写 5 份抵 2 股，两类普通股共 126,163,971 股，Nasdaq 的是没有折的普通股数 |
+| 安博教育 AMBO | 57,127,524 | 2,856,376 份存托股份。[三季报](https://finviz.com/news/420455/ambow-education-holding-ltd-nyse-american-ambo-announces-third-quarter-and-first-nine-months-of-2026-financial-results)每股亏 0.0135 美元、每份亏 0.27 美元，一份是 20 股，Nasdaq 的是没有折的普通股数 |
 
 ## 没有填错、但机器容易读错的
 
