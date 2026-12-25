@@ -119,6 +119,11 @@
 **ETF 总份额缺的部分**（`fundamentals/1d/cn` 的 `shares_out`、`shares/cn`）
 沪市在市的 24 只货币 ETF 没有，交易所的份额清单不含它们；深市 2016-12-23 以前没有。另有 30 处有日线、没有当天份额：20 只深市 ETF 在 2025-05-19（交易所当天就没列），其余在刚上市或摘牌前。之前有份额的沿用上一次的，刚上市的为空，例如 `510710.SH` 上市头 7 天。
 
+## 加密货币缺口
+
+**Binance 永续的杠杆都记 5 倍**（`kline/1h/binance`、`kline/1d/binance`）
+Binance 各合约允许的最高杠杆只有登录后的接口才给，`index.json` 里都记平台上限 5 倍。2026-12-25 查过，在交易的 515 个合约里只有「哈基米」低于 5 倍（3 倍）。
+
 ## 和常见数据商不一样的地方
 
 **`financials/cn`：每个数都有版本**（[#34](https://github.com/AlphaPilotHQ/apilot/issues/34)、[#37](https://github.com/AlphaPilotHQ/apilot/issues/37)）

@@ -27,6 +27,8 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
   - `AMBO`、`HKD`、`WMB` 以后不再取 Nasdaq 的，见[源头数据里的错误](docs/source-errors/us-filings.zh-CN.md#nasdaq-给的市值)。
 - 上面几项一起影响 `fundamentals/1d/us` 的 117 个代码、`events/1d/us` 的 227 个代码。
 - 重新下载：需要，`kline/1d/us`、`kline/1h/us` 全部年份，`splits/us`、`dividends/us`、`earnings/us`、`shares/us`、`ciks/us`、`index_members/us`、`profile/us`，以及 `fundamentals/1d/us`、`events/1d/us`、`metrics_ttm/us`。用到这些股票的回测和因子检验要重跑。
+- **新增 Binance 永续的日线 `kline/1d/binance`**：由 `kline/1h/binance` 合成，2020 年起，每天更新。这两条在 `index.json` 里记上了各合约的杠杆。
+  - 重新下载：不需要。
 
 ## 2026-12-24
 
