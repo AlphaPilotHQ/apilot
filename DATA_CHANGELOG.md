@@ -30,6 +30,9 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 - **新增 Binance 永续的日线 `kline/1d/binance`**：由 `kline/1h/binance` 合成，2020 年起，每天更新。这两条在 `index.json` 里记上了各合约的杠杆。
   - Binance 的合约从此是可以回测的标的：`BTC-USDT-PERP`、`1000PEPE-USDT-PERP`，池是 `binance_top80pct`、`binance_top50pct`、`binance_top20pct`。价格和 Hyperliquid 的永续一样读综合行情，只换合约单位；下架时间、杠杆、池的成分按 Binance 自己的。
   - 重新下载：不需要。
+- **A 股风险警示 `st/cn`**：3 只沪市股票的 `*ST` 开始日提前一个交易日，改为复牌当天（[#72](https://github.com/AlphaPilotHQ/apilot/issues/72)）：`600581.SH` 2026-03-31，`600476.SH`、`600537.SH` 2026-04-29。它们停牌一天，复牌当天就戴帽，原来记成了下一个交易日。都和公司公告原文对过。
+  - 影响共 3 个股票日：按 `st/cn` 剔除风险警示股时，原来会在复牌当天漏掉它们。
+  - 重新下载：需要，`st/cn`。
 
 ## 2026-12-24
 
