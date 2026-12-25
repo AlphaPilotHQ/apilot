@@ -2,21 +2,24 @@
 
 这是共用内核（apilot/strategies/engine.py）的合同测试：回测与实盘只允许在数据
 来源和订单出口上不同，策略看到的世界（截面成员、补齐 bar 的时间戳与 is_stale
-标记、估值价、声明因子的值）以及据此形成的 paper 持仓必须完全一致。
+标记、估值价、声明因子的值）以及据此形成的 paper 持仓必须完全一致。实盘按下单时的
+价格把权重换成仓位，这里给它 bar 的收盘价，两边才可比。
 """
 
 from __future__ import annotations
 
 import math
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import ClassVar
 
 import polars as pl
 import pytest
-from apilot.constant import Interval
+from apilot.constant import InstrumentKind, Interval
 from apilot.datafeed.bars import Bars
 from apilot.datafeed.universe import Universe
-from apilot.models import BarData
+from apilot.execution.orders import plan_targets
+from apilot.models import BarData, Instrument, Market
 from apilot.strategies.live import decide
 from apilot.strategies.strategy import Strategy
 
@@ -89,8 +92,56 @@ def _rows() -> list[dict]:
     return rows
 
 
-STEPS = dict.fromkeys((SYM_A, SYM_B), 0.00001)
-LEVERAGE = dict.fromkeys((SYM_A, SYM_B), 3)
+#: 与回测同一套：数量步长 1e-5、永续 3 倍
+MARKETS = {
+    iid: Market(
+        Instrument(iid.partition("-")[0], "USDC", InstrumentKind.PERP),
+        Decimal("0.00001"),
+        leverage=3,
+    )
+    for iid in (SYM_A, SYM_B)
+}
+
+
+def _live_bar(
+    cls: type[Strategy],
+    rows: list[dict],
+    dt: datetime,
+    positions: dict[str, float],
+    cash: float,
+    universe: Universe | None = None,
+    last_bar_dt: int | None = None,
+) -> tuple[dict[str, float], float, dict]:
+    """实盘的一轮：只加载到 ``dt`` 的历史决策一次，按 ``dt`` 的收盘价换成仓位并成交。
+
+    Returns:
+        ``(成交后的持仓, 成交后的现金, plan_targets 的结果加上 last_bar_dt)``。
+    """
+    frame = pl.DataFrame([row for row in rows if row["datetime"] <= dt])
+    closes = {r["instrument_id"]: r["close"] for r in rows if r["datetime"] == dt}
+    result = decide(
+        cls,
+        Bars(frame, {}, universe),
+        [SYM_A, SYM_B],
+        Interval.HOUR,
+        pos_data=positions,
+        last_bar_dt=last_bar_dt,
+    )
+    plan = plan_targets(
+        result["weights"],
+        {s: Decimal(str(q)) for s, q in positions.items()},
+        Decimal(str(cash + sum(q * closes[s] for s, q in positions.items()))),
+        {s: Decimal(str(price)) for s, price in closes.items()},
+        MARKETS,
+        result["members"],
+    )
+    # 本文件的用例只开平多仓，按当期 close 成交后更新现金
+    for signal in plan["signals"]:
+        sign = 1 if signal["side"] == "buy" else -1
+        cash -= sign * signal["volume"] * closes[signal["symbol"]]
+    # 交易所报回的持仓不含平掉的标的
+    held = {s: q for s, q in plan["targets"].items() if q}
+    return held, cash, {**plan, "last_bar_dt": result["last_bar_dt"]}
 
 
 def _run_backtest(run_backtest) -> tuple[type[RecordingStrategy], dict[str, float]]:
@@ -105,30 +156,16 @@ def _run_live() -> tuple[type[RecordingStrategy], dict[str, float]]:
     cash = 100_000.0
     last_bar_dt = None
     for hour in range(HOURS):
-        # 每轮只加载到当前时刻的历史，并注入上轮成交后的账户快照。
-        dt = START + timedelta(hours=hour)
-        frame = pl.DataFrame(row for row in _rows() if row["datetime"] <= dt)
-        closes = {
-            r["instrument_id"]: r["close"] for r in _rows() if r["datetime"] == dt
-        }
-
-        result = decide(
+        # 每轮注入上轮成交后的账户快照
+        positions, cash, plan = _live_bar(
             cls,
-            Bars(frame, {}, leverage=LEVERAGE),
-            [SYM_A, SYM_B],
-            Interval.HOUR,
-            STEPS,
-            pos_data=positions,
+            _rows(),
+            START + timedelta(hours=hour),
+            positions,
+            cash,
             last_bar_dt=last_bar_dt,
-            equity=cash + sum(q * closes[s] for s, q in positions.items()),
         )
-        # 本例只开平多仓，按当期 close 成交后更新现金。
-        for signal in result["signals"]:
-            sign = 1 if signal["side"] == "buy" else -1
-            cash -= sign * signal["volume"] * closes[signal["symbol"]]
-        # 交易所报回的持仓不含平掉的标的
-        positions = {s: q for s, q in result["pos_data"].items() if q}
-        last_bar_dt = result["last_bar_dt"]
+        last_bar_dt = plan["last_bar_dt"]
     return cls, positions
 
 
@@ -218,27 +255,9 @@ def test_universe_rotation_keeps_positions_until_rebalance_and_preserves_warmup(
     Rotation.seen = []
     positions, cash = {}, 1000.0
     for i, dt in enumerate(dates):
-        frame = pl.DataFrame([row for row in rows if row["datetime"] <= dt])
-        prices = {
-            row["instrument_id"]: row["close"] for row in rows if row["datetime"] == dt
-        }
-        equity = cash + sum(q * prices[s] for s, q in positions.items())
-        result = decide(
-            Rotation,
-            Bars(frame, {}, members, LEVERAGE),
-            [SYM_A, SYM_B],
-            Interval.HOUR,
-            STEPS,
-            equity=equity,
-            pos_data=positions,
-        )
-        for signal in result["signals"]:
-            sign = 1 if signal["side"] == "buy" else -1
-            cash -= sign * signal["volume"] * prices[signal["symbol"]]
-        # 交易所报回的持仓不含平掉的标的
-        positions = {s: q for s, q in result["pos_data"].items() if q}
+        positions, cash, plan = _live_bar(Rotation, rows, dt, positions, cash, members)
         if i in (1, 2):
-            assert not result["signals"]
+            assert not plan["signals"]
             assert positions[SYM_A] > 0
     assert SYM_A not in positions
     assert Rotation.seen == expected

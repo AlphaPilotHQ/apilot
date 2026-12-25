@@ -90,6 +90,12 @@ class TestRebalanceEndToEnd:
         with pytest.raises(ValueError, match=match):
             run_scripted({1: [weights]}, symbols=tuple(weights), leverage=self.LEVERAGE)
 
+    def test_target_outside_the_cross_section_fails(self, run_scripted):
+        """权重只能给这根 bar 截面里的标的。写错的 id 不报错的话，策略作者以为拿到了仓位，
+        实际这条腿从没开过；池外的币不报错就是按池外的币成交。"""
+        with pytest.raises(ValueError, match="not in bars"):
+            run_scripted({1: [{SYM_B: 0.5}]})
+
     def test_margin_follows_the_leverage_of_each_leg(self, run_scripted):
         """能全仓的美股永续押名义 / 杠杆：曾经凡是 xyz 一律按全额算，开不过 1 倍。"""
         engine = run_scripted(
@@ -354,7 +360,7 @@ def _plan(
     prices: dict[str, float],
     equity: float,
 ) -> tuple[dict[str, float], dict[str, float]]:
-    """全部标的都在截面里、数量步长 1e-5、现货 1 倍永续 3 倍时的调仓结果。"""
+    """数量步长 1e-5、现货 1 倍永续 3 倍时的调仓结果。"""
     return plan_positions(
         weights,
         positions,
@@ -362,7 +368,6 @@ def _plan(
         equity,
         dict.fromkeys(prices, 1e-5),
         {i: 1 if i.endswith("-SPOT") else 3 for i in prices},
-        prices,
     )
 
 

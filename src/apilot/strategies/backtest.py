@@ -171,7 +171,6 @@ class BacktestEngine:
                     self._equity(prices),
                     self._steps,
                     grid.leverage,
-                    bars,
                 )
                 self._require_margin(weights)
                 self._fill_targets(targets, prices, now)
@@ -250,7 +249,7 @@ class BacktestEngine:
         """回测里保证金不够直接报错，策略作者当场改权重。
 
         实盘同样的情况由 ``plan_positions`` 把加仓缩小：那多半是交易所改了挂牌，整次不调
-        仓比少开几条腿糟。``weights`` 已过 ``plan_positions``，非零的腿都在网格里。
+        仓比少开几条腿糟。``weights`` 已过 ``check_weights``，非零的腿都在网格里。
 
         Raises:
             ValueError: 各腿押的保证金（权益的 ``|weight| / 杠杆``）合计超过权益。

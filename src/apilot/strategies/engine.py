@@ -3,7 +3,7 @@
 回测（``backtest.py``）与实盘（``live.py``）必须让同一份策略代码看到完全相同的世界：
 截面里有哪些标的、缺数据时补什么、历史怎么读、权重怎么换成仓位，只允许有一份实现，
 都在这里。两边各自只负责数据来源（历史回放 / 交易所拉取）、账户状态（模拟账本 /
-交易所真值）与目标出口（回测原子成交 / 实盘信号上报）。
+交易所真值）与目标出口（回测原子成交 / 实盘把权重交给下单的一方）。
 
 策略源码每根 bar 从头执行一遍（``StrategySource``）：模块、类、实例都是新的，回调
 结束即丢弃。所有跨 bar 的状态（行情历史、仓位、预算）都在策略之外，策略通过
@@ -282,10 +282,16 @@ class BarContext:
     """
 
     def __init__(
-        self, grid: MarketGrid, slot: int, positions: Mapping[str, float]
+        self,
+        grid: MarketGrid,
+        slot: int,
+        bars: Collection[str],
+        positions: Mapping[str, float],
     ) -> None:
         self._grid = grid
         self._slot = slot
+        # 回调之前就定下：策略往 bars 里加标的，不能让它变成可开仓的
+        self._tradable = frozenset(bars)
         self._positions = positions
         self.weights: dict[str, float] | None = None
 
@@ -293,27 +299,9 @@ class BarContext:
         """校验并收下完整目标权重，回调结束后由回测或实盘换成仓位。
 
         Raises:
-            ValueError: 权重非有限数；做空现货或 A 股；总仓位超过 ``MAX_LEVERAGE`` 倍权益；
-                同一次 on_data 内第二次调用。
+            ValueError: 同 ``check_weights``；同一次 on_data 内第二次调用。
         """
-        targets: dict[str, float] = {}
-        for instrument_id, w in weights.items():
-            instrument_id, w = str(instrument_id), float(w)
-            if not isfinite(w):
-                raise ValueError(
-                    f"rebalance weight must be finite: {instrument_id}={w!r}"
-                )
-            if w < 0 and instrument_id.endswith(_LONG_ONLY):
-                raise ValueError(
-                    f"spot and A-shares are long only: {instrument_id}={w!r}"
-                )
-            targets[instrument_id] = w
-        gross = sum(abs(w) for w in targets.values())
-        if gross > MAX_LEVERAGE + 1e-9:
-            raise ValueError(
-                f"rebalance weights sum to {gross:.4f} of equity, more than "
-                f"{MAX_LEVERAGE}: a weight is notional / equity"
-            )
+        targets = check_weights(weights, self._tradable)
         if self.weights is not None:
             raise ValueError(
                 "rebalance called twice in one on_data: build the complete "
@@ -352,9 +340,48 @@ def run_bar(
     """
     if not bars:
         return None
-    context = BarContext(grid, slot, positions)
+    context = BarContext(grid, slot, bars, positions)
     strategy._invoke(context, bars)
     return context.weights
+
+
+def check_weights(
+    weights: Mapping[str, float], tradable: Collection[str]
+) -> dict[str, float]:
+    """校验一次调仓的完整目标权重，回测与实盘同一口径。
+
+    策略调 ``rebalance`` 时查一遍；实盘的权重出自沙箱里的策略代码，下单的一方换成仓位前
+    再查一遍。
+
+    Args:
+        weights: ``{instrument_id: 名义 / 权益}``，负数做空。
+        tradable: 当期截面里的标的；非零目标只能落在其中，池外旧仓仍可平掉。
+
+    Raises:
+        ValueError: 权重非有限数；做空现货或 A 股；非零目标不在 ``tradable`` 里；总仓位
+            超过 ``MAX_LEVERAGE`` 倍权益。
+    """
+    targets: dict[str, float] = {}
+    for instrument_id, w in weights.items():
+        instrument_id, w = str(instrument_id), float(w)
+        if not isfinite(w):
+            raise ValueError(f"rebalance weight must be finite: {instrument_id}={w!r}")
+        if w < 0 and instrument_id.endswith(_LONG_ONLY):
+            raise ValueError(f"spot and A-shares are long only: {instrument_id}={w!r}")
+        if w != 0.0 and instrument_id not in tradable:
+            raise ValueError(
+                f"rebalance target {instrument_id!r} is not in bars: use the instrument "
+                "ids from bars (e.g. BTC-USDC-PERP), not bare coin names; an id "
+                "is also absent before listing and once delisted"
+            )
+        targets[instrument_id] = w
+    gross = sum(abs(w) for w in targets.values())
+    if gross > MAX_LEVERAGE + 1e-9:
+        raise ValueError(
+            f"rebalance weights sum to {gross:.4f} of equity, more than "
+            f"{MAX_LEVERAGE}: a weight is notional / equity"
+        )
+    return targets
 
 
 def plan_positions(
@@ -364,7 +391,6 @@ def plan_positions(
     equity: float,
     steps: Mapping[str, float],
     leverage: Mapping[str, int],
-    tradable: Collection[str],
 ) -> tuple[dict[str, float], dict[str, float]]:
     """把目标权重换成调仓后的仓位，回测与实盘同一口径。
 
@@ -374,20 +400,19 @@ def plan_positions(
     不会让押的保证金（名义 / 杠杆）超过权益。不到最小下单额的减仓与加仓不做，全平不受限。
 
     Args:
-        weights: ``{instrument_id: 名义 / 权益}``，负数做空。
+        weights: 过了 ``check_weights`` 的 ``{instrument_id: 名义 / 权益}``，负数做空。
         positions: 各标的当前净持仓，空为负。
         prices: 各标的的成交价。
         equity: 账户权益。
         steps: 各标的的数量步长。
         leverage: 各标的开仓用的杠杆。
-        tradable: 当期截面里的标的；非零目标只能落在其中，池外旧仓仍可平掉。
 
     Returns:
         ``(调仓后的仓位, 没调到目标的腿 → 原目标仓位)``。前者含全部持仓与目标涉及的腿，
         没动的腿是现有仓位。
 
     Raises:
-        ValueError: 非零目标不在 ``tradable`` 里；涉及的腿价格不是正的有限数。
+        ValueError: 涉及的腿价格不是正的有限数。
     """
     equity = max(float(equity), 0.0)
     if equity <= 0:
@@ -407,12 +432,6 @@ def plan_positions(
         if w == 0.0 and abs(pos) <= _POS_EPS:
             continue
 
-        if w != 0.0 and instrument_id not in tradable:
-            raise ValueError(
-                f"rebalance target {instrument_id!r} is not in bars: use the instrument "
-                "ids from bars (e.g. BTC-USDC-PERP), not bare coin names; an id "
-                "is also absent before listing and once delisted"
-            )
         price = prices[instrument_id]
         if not isfinite(price) or price <= 0:
             raise ValueError(

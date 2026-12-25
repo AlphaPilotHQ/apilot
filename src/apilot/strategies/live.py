@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
 from datetime import UTC, datetime
-from decimal import Decimal
 from typing import TYPE_CHECKING
 
 import polars as pl
 
-from apilot.constant import DEFAULT_WARMUP_BARS, MAX_LEVERAGE, Interval, Side
+from apilot.constant import DEFAULT_WARMUP_BARS, Interval
 from apilot.datafeed.bars import (
     Bars,
     bars_span,
@@ -23,11 +21,7 @@ from apilot.datafeed.universe import UNIVERSES, Universe
 from apilot.factor.expression import required_columns
 from apilot.gateway.hyperliquid import Hyperliquid
 from apilot.models import Market
-from apilot.strategies.engine import (
-    MarketGrid,
-    plan_positions,
-    run_bar,
-)
+from apilot.strategies.engine import MarketGrid, run_bar
 
 if TYPE_CHECKING:
     from apilot.factor.model import ModelSnapshot
@@ -45,10 +39,8 @@ def run_live(
     *,
     symbol: str,
     interval: str,
-    equity: float,
     pos_data: Mapping[str, float] | None = None,
     last_bar_dt: int | None = None,
-    idle_weights: Mapping[str, float] | None = None,
     models: Mapping[str, ModelSnapshot] | None = None,
     now: datetime | None = None,
 ) -> dict:
@@ -64,15 +56,13 @@ def run_live(
             的（``bars.to_hyperliquid``）去读、去交易，策略代码看到的仍是回测里的 id；
             价格是 Hyperliquid 的合约单位（kPEPE 是 1000 枚 PEPE 的价）。
         interval: K 线周期（``Interval`` 的取值，如 1h / 4h / 1d）。
-        equity: 账户净值（USDC total + 现货市值）。
-        pos_data: 真实持仓；退出成分的持仓标的仍加载行情，才能平仓。
+        pos_data: 真实持仓；退出成分的持仓标的仍加载行情，策略才读得到它。
         last_bar_dt: 上次已处理的 bar 开盘时刻（epoch 毫秒）。
-        idle_weights: 策略这一根没调仓时改用的目标权重。
         models: 因子里 ``predict()`` 引用的冻结模型。
         now: 当前时刻（naive UTC），默认取系统时钟；决策 bar 是此前最后一根已收盘的。
 
     Returns:
-        同 ``decide``。
+        同 ``decide``，标的是 Hyperliquid 的 id。
 
     Raises:
         ValueError: 周期不是 ``Interval`` 的取值；标的不在交易所挂牌表里。
@@ -97,10 +87,6 @@ def run_live(
         live=True,
         held_instruments=list(pos_data or ()),
     )
-    # 实盘按交易所此刻的挂牌表算保证金；OD 里的杠杆是采集时记下的，给回测用
-    bars = replace(
-        bars, leverage={iid: market.leverage for iid, market in markets.items()}
-    )
     # 进出策略的 id 都换成回测里的：策略代码会按 id 读 bar、调仓
     if requested[0] not in UNIVERSES:
         names = dict(zip(instruments, requested, strict=True))
@@ -112,33 +98,20 @@ def run_live(
     else:
         names = {}
 
-    def rename(ids: Mapping[str, float] | None) -> dict[str, float]:
-        return {names.get(iid, iid): v for iid, v in (ids or {}).items()}
-
     result = decide(
         strategy,
         _renamed(bars, names),
         requested,
         bar_interval,
-        rename({iid: float(m.quantity_step) for iid, m in markets.items()}),
-        equity=equity,
-        pos_data=rename(pos_data),
+        pos_data={names.get(iid, iid): q for iid, q in (pos_data or {}).items()},
         last_bar_dt=last_bar_dt,
-        idle_weights=rename(idle_weights),
         models=models,
     )
     traded = {name: iid for iid, name in names.items()}
+    weights = result["weights"]
     return {
         **result,
-        "signals": [
-            {**s, "symbol": traded.get(s["symbol"], s["symbol"])}
-            for s in result["signals"]
-        ],
-        "skipped": [
-            {**s, "symbol": traded.get(s["symbol"], s["symbol"])}
-            for s in result["skipped"]
-        ],
-        "pos_data": {traded.get(i, i): q for i, q in result["pos_data"].items()},
+        "weights": weights and {traded.get(i, i): w for i, w in weights.items()},
         "members": [traded.get(i, i) for i in result["members"]],
     }
 
@@ -170,104 +143,43 @@ def decide(
     bars: Bars,
     instruments: list[str],
     interval: Interval,
-    steps: Mapping[str, float],
     *,
-    equity: float,
     pos_data: Mapping[str, float] | None = None,
     last_bar_dt: int | None = None,
-    idle_weights: Mapping[str, float] | None = None,
     models: Mapping[str, ModelSnapshot] | None = None,
 ) -> dict:
-    """预热历史，仅在最新一根已收盘、未处理过的 bar 上决策一次。
+    """预热历史，仅在最新一根已收盘、未处理过的 bar 上回调策略一次。
 
-    停机期间错过的 bar 只用于历史与因子预热，不补发过期决策。
+    停机期间错过的 bar 只用于历史与因子预热，不补发过期决策。权重换成仓位是下单一方的
+    事（``execution.orders.plan_targets``）：它按下单那一刻的净值和价格算，这里不碰账户。
 
     Args:
         strategy: 策略源码或策略类，见 ``run_bar``。
-        bars: 已收盘的 bar，最后一根是决策 bar；带各标的的杠杆。
+        bars: 已收盘的 bar，最后一根是决策 bar。
         instruments: 同 ``load_bars``。
         interval: K 线周期。
-        steps: 各标的的数量步长。
-        equity: 账户净值（USDC total + 现货市值）。
-        pos_data: 上次持仓快照，用于恢复仓位避免重复信号。
+        pos_data: 真实持仓，策略用 ``get_pos`` 读。
         last_bar_dt: 上次已处理的 bar 开盘时刻（epoch 毫秒），用于跳过重复决策。
-        idle_weights: 策略这一根没调仓时改用的目标权重（名义 / 权益）；已经不在
-            截面里的标的不开。
         models: 因子里 ``predict()`` 引用的冻结模型。
 
     Returns:
-        包含 signals / skipped / pos_data / members / last_bar_dt 的结果字典。signals 是
-        每条腿的差额，只给运行日志看：真实差额、部分成交与重试由 ExecutionService 按
-        ``pos_data`` 重新计算。skipped 是没调到目标的腿还差的量，格式同 signals。members
-        是这根 bar 上策略可选的标的，实盘的等权基准按它换仓。
+        ``{weights, members, last_bar_dt}``。weights 是策略这一根声明的目标权重（名义 /
+        权益），没调仓或没有新 bar 为 None。members 是这根 bar 上策略可选的标的，实盘的
+        等权基准按它换仓。last_bar_dt 是决策 bar 的开盘时刻，没有新 bar 时原样返回。
 
     Raises:
         ValueError: 一根 bar 都没有。
     """
     if bars.frame.is_empty():
         raise ValueError("no closed bars loaded")
-    positions = dict(pos_data or {})
     latest = bars.frame["datetime"].dt.epoch("ms").max()
     if last_bar_dt is not None and latest <= last_bar_dt:
-        return {
-            "signals": [],
-            "skipped": [],
-            "pos_data": positions,
-            "members": [],
-            "last_bar_dt": last_bar_dt,
-        }
+        return {"weights": None, "members": [], "last_bar_dt": last_bar_dt}
 
     grid = MarketGrid(bars, instruments, interval, strategy.factors, models)
     slot = len(grid.dts) - 1
     tradable = grid.bars_at(slot)
-    weights = run_bar(strategy, grid, slot, tradable, positions)
-    if weights is None and idle_weights:
-        # 创建者的仓位随盈亏漂移，名义可以超过总仓位上限；跟投者新开的仓缩回上限
-        weights = {s: w for s, w in idle_weights.items() if s in tradable}
-        gross = sum(map(abs, weights.values()))
-        if gross > MAX_LEVERAGE:
-            scale = MAX_LEVERAGE / gross
-            weights = {s: w * scale for s, w in weights.items()}
-
-    signals: list[dict[str, str | float]] = []
-    skipped: list[dict[str, str | float]] = []
-    if weights is not None:
-        planned, missed = plan_positions(
-            weights,
-            positions,
-            grid.prices(slot),
-            equity,
-            steps,
-            grid.leverage,
-            tradable,
-        )
-        for instrument_id, target in planned.items():
-            delta = target - positions.get(instrument_id, 0.0)
-            if abs(delta) > 1e-12:
-                signals.append(_signal(instrument_id, delta, steps[instrument_id]))
-                positions[instrument_id] = target
-        skipped = [
-            _signal(
-                instrument_id,
-                target - positions.get(instrument_id, 0.0),
-                steps[instrument_id],
-            )
-            for instrument_id, target in missed.items()
-        ]
-    return {
-        "signals": signals,
-        "skipped": skipped,
-        "pos_data": positions,
-        "members": list(tradable),
-        "last_bar_dt": latest,
-    }
-
-
-def _signal(instrument_id: str, delta: float, step: float) -> dict[str, str | float]:
-    """一条腿的差额：方向与按十进制四舍五入到 ``step`` 整数倍的数量，抹掉二进制浮点噪声。"""
-    volume = round(Decimal(str(abs(delta))) / Decimal(str(step))) * Decimal(str(step))
-    return {
-        "symbol": instrument_id,
-        "side": (Side.BUY if delta > 0 else Side.SELL).value,
-        "volume": float(volume),
-    }
+    # 回调之前取：策略会改 bars 这个 dict
+    members = list(tradable)
+    weights = run_bar(strategy, grid, slot, tradable, pos_data or {})
+    return {"weights": weights, "members": members, "last_bar_dt": latest}
