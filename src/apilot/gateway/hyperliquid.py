@@ -13,6 +13,11 @@ from requests.exceptions import ConnectionError as RequestsConnectionError
 
 from apilot import models
 from apilot.constant import InstrumentKind, Side, Status
+from apilot.gateway.errors import (
+    ExchangeError,
+    OperationFailedError,
+    OrderNotSentError,
+)
 
 _API_URL = "https://api.hyperliquid.xyz"
 _TIMEOUT_S = 10
@@ -26,18 +31,6 @@ _FILL_WINDOW_MS = 60_000
 # 挂牌表进程内共用一份，过期重拉：新上的币最晚这么久之后可交易
 _LISTINGS_TTL_S = 3600
 _CLIENT_ORDER_ID_PREFIX = "0xa1707100"
-
-
-class ExchangeError(Exception):
-    """交易所明确拒绝或返回了错误：请求本身有问题，重试没有意义。"""
-
-
-class OrderNotSentError(ExchangeError):
-    """下单请求在发往交易所之前就被拦下（凭证、参数、精度）：可以肯定没有成交。"""
-
-
-class OperationFailedError(Exception):
-    """瞬态故障（断连、5xx、限流、超时）：查询原样重发可能成功；发往 /exchange 的请求结果未知。"""
 
 
 def new_client_order_id() -> str:

@@ -4,13 +4,12 @@ from decimal import Decimal
 import pytest
 import requests
 from apilot.constant import InstrumentKind, Offset, Side, Status
-from apilot.gateway.hyperliquid import (
+from apilot.gateway.errors import (
     ExchangeError,
-    Hyperliquid,
     OperationFailedError,
     OrderNotSentError,
-    _Listing,
 )
+from apilot.gateway.hyperliquid import Hyperliquid, _Listing
 from apilot.models import BalanceData, Instrument, OrderRequest
 
 # ---------- mock 数据 ----------
