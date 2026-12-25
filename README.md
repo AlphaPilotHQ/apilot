@@ -142,6 +142,12 @@ From January 8, 2025 through November 30, 2026, the Monday portfolio returned **
 - **[Turtle trading on crypto](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)) — The 1983 rules from 2020 to 2026 on Bitcoin alone (+179%) versus the 50 most traded coins (+542%).
 - **[China consumer & tech rotation](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)) — From 2016 to 2026, 17× on 20 hindsight-picked leaders versus 1.14× on the daily CSI 300 constituents.
 
+## Research
+
+Published research, rerun on free data, tested on the years after publication and taken one step further.
+
+- **[Momentum or reversal?](https://github.com/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)) — A Chinese broker's stock factor reported at 39.7% a year: 38.5% in our rerun, 28.1% since publication, and what is left of it in crypto and the S&P 500.
+
 ## Research with AI and trade live
 
 [AlphaPilot](https://www.alphapilot.tech?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en) is an AI trading platform built on apilot. Describe a strategy in plain language:

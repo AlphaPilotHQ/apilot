@@ -143,6 +143,12 @@ models = {"m_crypto": model}
 - **[加密货币海龟交易](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)）：经典 1983 规则在 2020–2026 年单做比特币（+179%）与做成交额前 50 币（+542%）的对比。
 - **[A 股消费科技轮动](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)）：2016–2026 年，在事后选出的 20 只龙头上跑出 17 倍，换成每天真实的沪深 300 成分股只有 1.14 倍。
 
+## 研究
+
+用免费数据重做已发表的研究，检验发表之后是否还有效，再往前走一步。
+
+- **[动量还是反转？「球队硬币」因子](https://github.com/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)，英文）：研报多空年化 39.7%，我们重算是 38.5%，发表后 28.1%；同样的规律在加密市场也有，在标普 500 没有。
+
 ## 用 AI 研究策略，实盘交易
 
 [AlphaPilot](https://www.alphapilot.tech/zh-CN?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh) 是基于 apilot 构建的 AI 量化交易平台。直接用自然语言描述交易想法：
