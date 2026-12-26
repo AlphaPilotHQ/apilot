@@ -44,6 +44,10 @@
 | 威廉姆斯 WMB | 2,539,753,027 | 1,250,202,516，[季报封面](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000107263/dei/EntityCommonStockSharesOutstanding.json>)的普通股数。多出的 1,289,550,511 约等于已发行股数（含库存股），推断是两个数加在了一起 |
 | 尚乘数科 HKD | 126,163,971 | 315,409,927 份存托股份。[年报](https://www.stocktitan.net/sec-filings/HKD/20-f-amtd-digital-inc-files-annual-report-foreign-issuer-2b0b211c83fc.html)写 5 份抵 2 股，两类普通股共 126,163,971 股，Nasdaq 的是没有折的普通股数 |
 | 安博教育 AMBO | 57,127,524 | 2,856,376 份存托股份。[三季报](https://finviz.com/news/420455/ambow-education-holding-ltd-nyse-american-ambo-announces-third-quarter-and-first-nine-months-of-2026-financial-results)每股亏 0.0135 美元、每份亏 0.27 美元，一份是 20 股，Nasdaq 的是没有折的普通股数 |
+| 闪迪 SNDK | 1,280,605,566 | 1,138,314,920，[季报封面](<https://data.sec.gov/api/xbrl/companyconcept/CIK0002023554/dei/EntityCommonStockSharesOutstanding.json>)的 142,289,365 股，2026-11-20 一股拆八股。Nasdaq 的是 9 倍，推断是把一股拆八股当成了每股再送 8 股 |
+| 芝加哥期权交易所 CBOE | 111,818,750 | 104,330,235，[季报封面](<https://data.sec.gov/api/xbrl/companyconcept/CIK0001374310/dei/EntityCommonStockSharesOutstanding.json>)的股数。之后没有增发、并购的申报，2019 年的股数是 1.11 亿到 1.12 亿，推断是旧数 |
+| Definitive Healthcare DH | 145,502,329 | 107,163,253，[季报封面](<https://data.sec.gov/api/xbrl/companyconcept/CIK0001861795/dei/EntityCommonStockSharesOutstanding.json>)的 A 类股。多出的 38,339,076 正好是季报里的 B 类股数，对应没上市的合伙份额 |
+| Optimum OPTU | 456,597,308 | 273,578,000，[季报封面](<https://data.sec.gov/api/xbrl/companyconcept/CIK0001702780/dei/EntityCommonStockSharesOutstanding.json>)的股数，三季度加权平均是 281,714,000。多出的 183,019,308 正好是更早一期报表里的 B 类股数 |
 
 ## 没有填错、但机器容易读错的
 
