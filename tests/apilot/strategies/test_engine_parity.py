@@ -2,8 +2,8 @@
 
 这是共用内核（apilot/strategies/engine.py）的合同测试：回测与实盘只允许在数据
 来源和订单出口上不同，策略看到的世界（截面成员、补齐 bar 的时间戳与 is_stale
-标记、估值价、声明因子的值）以及据此形成的 paper 持仓必须完全一致。实盘按下单时的
-价格把权重换成仓位，这里给它 bar 的收盘价，两边才可比。
+标记、估值价、声明因子的值）以及据此形成的 paper 持仓必须完全一致。实盘收盘后几分钟就按
+当时的价格下单，回测等下一根开盘：这里给实盘 bar 的收盘价，下一根的开盘价也等于它，两边才可比。
 """
 
 from __future__ import annotations
@@ -82,9 +82,6 @@ def _rows() -> list[dict]:
                 {
                     "datetime": dt,
                     "instrument_id": sym,
-                    "open": price,
-                    "high": price,
-                    "low": price,
                     "close": price,
                     "volume": 1000.0,
                 }
@@ -208,11 +205,11 @@ def test_universe_rotation_keeps_positions_until_rebalance_and_preserves_warmup(
     run_backtest,
 ):
     first = START + timedelta(hours=22)
-    dates = [first + timedelta(hours=i) for i in range(4)]
+    dates = [first + timedelta(hours=i) for i in range(5)]
     members = Universe(
         {
             START.date(): frozenset({SYM_A}),
-            dates[-1].date(): frozenset({SYM_B}),
+            dates[2].date(): frozenset({SYM_B}),
         }
     )
     rows = [
@@ -232,7 +229,7 @@ def test_universe_rotation_keeps_positions_until_rebalance_and_preserves_warmup(
             self.seen.append(
                 [(s, b.get("rank"), b.get("average")) for s, b in bars.items()]
             )
-            if next(iter(bars.values())).datetime in (dates[0], dates[-1]):
+            if next(iter(bars.values())).datetime in (dates[0], dates[3]):
                 self.rebalance({s: 0.5 for s in bars})
 
     bt = run_backtest(
@@ -244,13 +241,14 @@ def test_universe_rotation_keeps_positions_until_rebalance_and_preserves_warmup(
         friction_rate=0,
     )
     expected = Rotation.seen.copy()
-    assert [entry[0][0] for entry in expected] == [SYM_A, SYM_A, SYM_B, SYM_B]
+    assert [entry[0][0] for entry in expected] == [SYM_A] * 2 + [SYM_B] * 3
     assert expected[2][0][1:] == (1.0, 1001.5)
     # 退池前后不调仓就继续持有；下次 rebalance 才平掉未被选中的旧仓。
-    assert not any(t.datetime in dates[1:3] for t in bt.trades)
-    assert [
-        (t.instrument_id, t.offset.value) for t in bt.trades if t.datetime == dates[-1]
-    ] == [(SYM_A, "close"), (SYM_B, "open")]
+    assert [(t.datetime, t.instrument_id, t.offset.value) for t in bt.trades] == [
+        (dates[1], SYM_A, "open"),
+        (dates[4], SYM_A, "close"),
+        (dates[4], SYM_B, "open"),
+    ]
 
     Rotation.seen = []
     positions, cash = {}, 1000.0

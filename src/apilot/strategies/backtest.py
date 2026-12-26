@@ -1,4 +1,4 @@
-"""回测：逐槽回放行情网格，目标组合在信号 bar 的 close 原子成交，自己记账。"""
+"""回测：逐槽回放行情网格，目标组合在信号 bar 的下一根开盘原子成交，自己记账。"""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def load_backtest_bars(
 
     Raises:
         ValueError: 没有来源能提供该标的与粒度、数据起点晚于 ``start``、
-            close 不是正的有限数。
+            open 或 close 不是正的有限数。
     """
     bars = load_bars_window(
         instruments,
@@ -72,17 +72,19 @@ def load_backtest_bars(
         warmup_bars=DEFAULT_WARMUP_BARS,
         columns=[*columns, *CASH_COLUMNS],
     )
-    # close 同时用于估值和成交，NaN 会让权益静默变成 NaN
-    close = bars.frame["close"]
-    if close.null_count() or not (close.is_finite() & (close > 0)).all():
-        raise ValueError(f"close of {instruments} must be positive and finite")
+    # 成交用 open、估值用 close，NaN 会让权益静默变成 NaN
+    for name in ("open", "close"):
+        price = bars.frame[name]
+        if price.null_count() or not (price.is_finite() & (price > 0)).all():
+            raise ValueError(f"{name} of {instruments} must be positive and finite")
     return bars
 
 
 class BacktestEngine:
     """回测引擎：持有模拟账本（现金、持仓、成交），逐槽回放网格并出统计。
 
-    当前 bar 产生信号后，目标组合按该 bar 的 ``close`` 原子成交，估值也用 close。
+    当前 bar 收盘产生信号，目标组合在下一根 bar 的 ``open`` 原子成交：收盘价算进了信号，
+    看到它的时候已经买不到了，股票要等到下个交易日。末根的信号不成交。估值用 close。
     退市由来源判定（series 在回放末根之前停更），该标的在最后一根 bar 强平并移出
     截面。仓位的钱不够时按 close 强平，见 ``_liquidate``。
 
@@ -112,16 +114,17 @@ class BacktestEngine:
             size: 数量步长。默认取极小值 ≈「不做手数取整」：未显式配置精度时，
                 不应把正常小数手数吞成 0。
             friction_rate: 每笔成交按名义额扣的摩擦成本（手续费与滑点的合计估计，
-                单边），一进一出扣两次；回测按 close 零滑点成交。
+                单边），一进一出扣两次；回测按 open 零滑点成交。
 
         Raises:
-            ValueError: bars 缺资金费或分红列，或有标的没给杠杆。平台加载的都齐全，自带数据的
+            ValueError: bars 缺开盘价、资金费或分红列，或有标的没给杠杆。平台加载的都齐全，自带数据的
                 人漏了，原本要到回放时才报 polars 的缺列和 KeyError。
         """
-        if missing := [c for c in CASH_COLUMNS if c not in grid.frame.columns]:
+        needed = ("open", *CASH_COLUMNS)
+        if missing := [c for c in needed if c not in grid.frame.columns]:
             raise ValueError(
-                f"bars have no {', '.join(missing)}: add the column, null where an "
-                "instrument has none"
+                f"bars have no {', '.join(missing)}: add the column; funding and "
+                "dividends are null where an instrument has none"
             )
         if unlevered := sorted(set(grid.instrument_ids) - grid.leverage.keys()):
             raise ValueError(
@@ -164,26 +167,32 @@ class BacktestEngine:
                 datetime, float, float | None, float | None, float, float, float, float
             ]
         ] = []
+        # 上一根收盘时策略声明、等这一根开盘成交的目标权重
+        weights: dict[str, float] | None = None
         for slot in range(first, len(grid.dts)):
             now, prices = grid.dts[slot], grid.prices(slot)
-            # 槽位内持有的仓位先结资金费和分红、看要不要强平，再回调策略
-            self._settle(flows[slot])
-            self._liquidate(prices, now)
-            bars = grid.bars_at(slot)
-            weights = run_bar(self.strategy, grid, slot, bars, self.positions)
+            # 除息在开盘前，分红归上一根就持有的仓位；资金费在盘中结，归调仓后的仓位
+            self._settle(flows[slot], dividends=True)
             if weights is not None:
+                opens = grid.opens(slot)
                 targets, _ = plan_positions(
-                    weights,
+                    # 上一根是最后一根 bar 的标的已经退市，开不了仓
+                    {i: w for i, w in weights.items() if opens[i]},
                     self.positions,
-                    prices,
-                    self._equity(prices),
+                    opens,
+                    self._equity(opens),
                     self._steps,
                     grid.leverage,
                     self._min_notional,
                 )
+                self._fill_targets(targets, opens, now)
+                self._marks = opens
+            self._settle(flows[slot], dividends=False)
+            self._liquidate(prices, now)
+            bars = grid.bars_at(slot)
+            weights = run_bar(self.strategy, grid, slot, bars, self.positions)
+            if weights is not None:
                 self._require_margin(weights)
-                self._fill_targets(targets, prices, now)
-                self._marks = prices
             # 退市标的在最后一根 bar 回调之后按它的 close 强平
             for instrument_id in grid.delist_slots.get(slot, ()):
                 if pos := self.positions.get(instrument_id):
@@ -239,17 +248,20 @@ class BacktestEngine:
             pos * prices[instrument_id] for instrument_id, pos in self.positions.items()
         )
 
-    def _settle(self, flows: np.ndarray) -> None:
-        """收付上一格以来的持仓产生的现金：永续的资金费，股票的分红。
+    def _settle(self, flows: np.ndarray, *, dividends: bool) -> None:
+        """收付持仓在这一槽产生的现金。
 
         Args:
             flows: ``cash_flows`` 的一行，列与 ``grid.instrument_ids`` 同序。
+            dividends: 结股票的分红，还是永续的资金费。
         """
         by_id = dict(zip(self.grid.instrument_ids, flows.tolist(), strict=True))
         for instrument_id, pos in self.positions.items():
+            if instrument_id.endswith(STOCK_SUFFIX) is not dividends:
+                continue
             received = pos * by_id[instrument_id]
             self.cash += received
-            if instrument_id.endswith(STOCK_SUFFIX):
+            if dividends:
                 self.dividend_pnl += received
             else:
                 self.funding_pnl += received
@@ -326,7 +338,7 @@ class BacktestEngine:
     def _fill_targets(
         self, targets: dict[str, float], prices: dict[str, float], now: datetime
     ) -> None:
-        """在当前 signal bar 原子切到完整目标仓位。
+        """按 ``prices`` 原子切到完整目标仓位。
 
         ``plan_positions`` 已保证目标含全部持仓、价格有效、不超预算；stale 腿的
         价格是沿价补齐后的 close。反手拆成平旧仓与开新仓两笔，成交记录的开平与

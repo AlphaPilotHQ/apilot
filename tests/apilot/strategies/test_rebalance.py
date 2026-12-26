@@ -1,4 +1,4 @@
-"""rebalance 组合级合同：目标权重按 signal close 原子生效，名义 = 权重 × 权益；每条腿押名义 / 杠杆的保证金。"""
+"""rebalance 组合级合同：目标权重在下一根开盘原子生效，名义 = 权重 × 权益；每条腿押名义 / 杠杆的保证金。"""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def run_scripted(run_backtest):
 
 
 class TestRebalanceEndToEnd:
-    """目标组合按 signal close 原子生效的端到端合同。"""
+    """目标组合在下一根开盘原子生效的端到端合同。"""
 
     SYM = "AAA-USDC-PERP"
     LEVERAGE: ClassVar = {SYM_A: 3, SPOT_A: 1, AAPL: 20, LLY: 1, "AAA-CNY-STOCK": 1}
@@ -137,7 +137,7 @@ class TestRebalanceEndToEnd:
         assert engine.positions[b] * 100.0 == pytest.approx(-5250.0, rel=1e-3)
 
     def test_rebalance_fills_stale_target_at_carried_price(self, run_backtest):
-        """stale 腿按沿价成交：数据洞不阻断调仓，成交价取上一根 close。"""
+        """成交那根没有 bar 的腿按沿价成交：数据洞不阻断调仓，成交价取上一根 close。"""
         a, b = "AAA-USDC-PERP", "BBB-USDC-PERP"
         days = [datetime(2025, 1, 1) + timedelta(days=i) for i in range(4)]
         # B 在第 2 根缺数据
@@ -149,12 +149,12 @@ class TestRebalanceEndToEnd:
         strategy_cls = type(
             "BuyStaleCrossSection",
             (_ScriptedStrategy,),
-            {"script": {2: [{a: 0.5, b: 0.5}]}, "calls": 0},
+            {"script": {1: [{a: 0.5, b: 0.5}]}, "calls": 0},
         )
 
         engine = run_backtest(pl.DataFrame(rows), Interval.DAILY, strategy_cls)
 
-        # B 在信号 bar（第 2 根）缺数据，按第 1 根沿价 200.0 成交，而非之后的 201/202
+        # 第 1 根的信号该在第 2 根开盘成交，B 那根缺数据：按第 1 根沿价 200.0，而非之后的 202
         prices = {t.instrument_id: float(t.price) for t in engine.trades}
         assert prices == {a: 100.0, b: 200.0}
         assert engine.positions == {a: 50.0, b: 25.0}  # 5000 / 100.0、5000 / 200.0
@@ -178,25 +178,25 @@ class TestAccounting:
         ("prices", "weight", "equity"),
         [
             # 多 100 个 × (110 - 100) = 1000
-            ([100.0, 110.0], 1.0, 11_000.0),
+            ([100.0, 110.0, 110.0], 1.0, 11_000.0),
             # 空 25 个 × (200 - 180) = 500
-            ([200.0, 180.0], -0.5, 10_500.0),
+            ([200.0, 180.0, 180.0], -0.5, 10_500.0),
         ],
     )
     def test_round_trip_realizes_pnl(self, run_scripted, prices, weight, equity):
         engine = run_scripted(
-            {1: [{SYM_A: weight}], 2: [{}]}, prices={SYM_A: prices}, bars=2
+            {1: [{SYM_A: weight}], 2: [{}]}, prices={SYM_A: prices}, bars=3
         )
 
         assert engine.positions == {}
         assert engine.daily_df["balance"][-1] == equity
 
     def test_reversal_splits_into_close_and_open(self, run_scripted):
-        """反手在同一个 close 原子完成，成交拆成平旧仓 + 开新仓两笔。"""
+        """反手在同一个开盘价原子完成，成交拆成平旧仓 + 开新仓两笔。"""
         engine = run_scripted(
             {1: [{SYM_A: 1.0}], 2: [{SYM_A: -1.0}]},
-            prices={SYM_A: [100.0, 120.0]},
-            bars=2,
+            prices={SYM_A: [100.0, 120.0, 120.0]},
+            bars=3,
         )
 
         # 多头 100 个从 100 涨到 120 盈利 2000，反手后权益 12000
@@ -209,7 +209,7 @@ class TestAccounting:
         ]
 
     def test_friction_is_charged_on_every_fill(self, run_scripted):
-        engine = run_scripted({1: [{SYM_A: 1.0}], 2: [{}]}, bars=2, friction_rate=0.001)
+        engine = run_scripted({1: [{SYM_A: 1.0}], 2: [{}]}, bars=3, friction_rate=0.001)
 
         # 满仓 10000 名义，一开一平各扣 10
         assert engine.daily_df["balance"][-1] == pytest.approx(9_980.0)

@@ -15,8 +15,9 @@ def run_backtest(monkeypatch):
     """把手写的 bars 表当作 R2 数据回测一遍；标的与起止默认取表里的。
 
     替换的是 ``bars.load_bars``，预热扩窗与起点校验照常走 ``load_bars_window``；
-    表里没有的请求列按 ``load_bars`` 的合同补成空列。杠杆不给就现货 1 倍、永续 3 倍。``params``
-    传给 ``BacktestEngine``。
+    表里没有的请求列按 ``load_bars`` 的合同补成空列。没给开盘价就等于上一根的收盘价，下一根
+    开盘成交的价和信号那根的收盘价相同。杠杆不给就现货 1 倍、永续 3 倍。``params`` 传给
+    ``BacktestEngine``。
     """
 
     def run(
@@ -31,6 +32,11 @@ def run_backtest(monkeypatch):
         leverage: dict[str, int] | None = None,
         **params: float,
     ) -> BacktestEngine:
+        if "open" not in df.columns:
+            previous = (
+                pl.col("close").shift(1).over("instrument_id", order_by="datetime")
+            )
+            df = df.with_columns(previous.fill_null(pl.col("close")).alias("open"))
         monkeypatch.setattr(
             bars,
             "load_bars",

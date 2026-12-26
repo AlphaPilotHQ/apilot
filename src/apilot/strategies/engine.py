@@ -262,12 +262,21 @@ class MarketGrid:
             )
 
     def prices(self, slot: int) -> dict[str, float]:
-        """各标的在 ``slot`` 的估值/成交价（沿价补齐后的 close）；不在截面里的为 0。"""
+        """各标的在 ``slot`` 的估值价（沿价补齐后的 close）；不在截面里的为 0。"""
+        return self._by_id(self.read("close", slot))
+
+    def opens(self, slot: int) -> dict[str, float]:
+        """各标的在 ``slot`` 开盘时的成交价：这一槽没有 bar 的沿用上一根的 close；不在截面
+        里的为 0。"""
+        stale = self.panel.stale[slot]
+        return self._by_id(
+            np.where(stale, self.read("close", slot), self.read("open", slot))
+        )
+
+    def _by_id(self, prices: np.ndarray) -> dict[str, float]:
         return {
             iid: price if price == price else 0.0
-            for iid, price in zip(
-                self.instrument_ids, self.read("close", slot).tolist(), strict=True
-            )
+            for iid, price in zip(self.instrument_ids, prices.tolist(), strict=True)
         }
 
 

@@ -100,7 +100,7 @@ def test_load_rejects_invalid_close(run_backtest, close: float | None) -> None:
         run_backtest(df, Interval.DAILY, Strategy)
 
 
-def test_strategy_cannot_override_backtest_close(run_backtest) -> None:
+def test_strategy_cannot_override_fill_price(run_backtest) -> None:
     """策略改写行情视图也不能改变目标数量或成交价。"""
 
     class OverridePriceStrategy(Strategy):
@@ -111,10 +111,10 @@ def test_strategy_cannot_override_backtest_close(run_backtest) -> None:
 
     df = pl.DataFrame(
         {
-            "datetime": [datetime(2024, 1, 1)],
-            "instrument_id": ["BTCUSDT"],
-            "open": [10.0],
-            "close": [100.0],
+            "datetime": [datetime(2024, 1, 1), datetime(2024, 1, 2)],
+            "instrument_id": ["BTCUSDT"] * 2,
+            "open": [10.0, 100.0],
+            "close": [100.0, 100.0],
         }
     )
     engine = run_backtest(df, Interval.DAILY, OverridePriceStrategy)

@@ -23,6 +23,7 @@ def _engine() -> BacktestEngine:
         {
             "datetime": [DAY],
             "instrument_id": ["ETH"],
+            "open": [1.0],
             "close": [1.0],
             **dict.fromkeys(CASH_COLUMNS, pl.Series([None], dtype=pl.Float64)),
         }

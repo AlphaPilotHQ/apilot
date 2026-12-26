@@ -18,7 +18,7 @@ Operators: `delay`, `delta`, `mean`, `std`, `sum`, `min`, `max`, `product`, `qua
 
 ## What a backtest assumes
 
-- Orders fill at the signal bar's close. Every fill pays `friction_rate` of its notional (default `0.0003`, one side) for fees and slippage together; set it to your real cost.
+- A signal comes at the close of a bar and fills at the open of the next one; the signal of the last bar does not fill. Every fill pays `friction_rate` of its notional (default `0.0003`, one side) for fees and slippage together; set it to your real cost.
 - Perpetuals pay or receive funding every bar: the bar's mean hourly `funding_rate` times the hours held. Longs pay when it is positive.
 - Stocks receive the cash dividend, before tax, on the bar they go ex; a stock bought on that bar does not. Shorts pay it. `xyz:` perpetuals have no dividends. The benchmark, factor test returns and model labels include dividends too.
 - US stocks (`-USD-STOCK`) are research data with no venue limits: leverage up to 5×, short positions, no borrow cost. A live run trades the `xyz:` perpetual at the leverage of its listing, often 1×, and scales down what does not fit.
@@ -34,7 +34,7 @@ A backtest reads a `Bars` table: one row per instrument per bar.
 | :--- | :--- |
 | `datetime` | Bar open time, naive UTC |
 | `instrument_id` | `BTC-USD-PERP`, `UBTC-USDC-SPOT`, `AAPL-USD-STOCK` |
-| `open`, `high`, `low`, `close`, `volume` | `close` is required |
+| `open`, `high`, `low`, `close`, `volume` | `open` and `close` are required |
 | `funding_rate` | Hyperliquid hourly funding rate, mean within the bar; null where there is none |
 | `binance_funding_rate` | Binance funding, sum within the bar; null where there is none |
 | `cash_dividend` | Cash dividend per share that goes ex on this bar, on the same share basis as `close`; null where there is none |

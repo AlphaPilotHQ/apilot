@@ -44,8 +44,8 @@ def test_warmup_bars_before_start_do_not_enter_daily_results(run_backtest):
     assert engine.daily_df["date"].to_list() == [
         (start + timedelta(days=i)).date() for i in range(5)
     ]
-    # 预热期不回调策略：唯一一笔成交落在正式首根 bar，之后持仓不动
-    assert [t.datetime for t in engine.trades] == [start]
+    # 预热期不回调策略：正式首根 bar 才有信号，下一根开盘成交，之后持仓不动
+    assert [t.datetime for t in engine.trades] == [start + timedelta(days=1)]
 
 
 class _Idle(Strategy):
@@ -81,26 +81,31 @@ def test_benchmark_holds_previous_members_equal_weight_from_start(run_backtest):
     assert engine.stats["benchmark_return"] == pytest.approx(0.155)
 
 
-def test_stock_weekend_position_exits_at_the_next_session(run_backtest):
-    """周五买入、下个交易日卖出：中间的周末和周一假期不能用周五的价格平仓。"""
+def test_orders_fill_at_the_open_of_the_next_session(run_backtest):
+    """收盘后才有信号，最早下个交易日开盘才买得到：周五的信号隔着周末和周一假期，周二开盘
+    成交。按信号那天的收盘价成交，就白拿了隔夜的涨跌；最后一天的信号没有下一个开盘，不成交。"""
     stock = "AAPL-USD-STOCK"
-    friday, tuesday = datetime(2024, 8, 30), datetime(2024, 9, 3)
+    friday, tuesday, wednesday = (datetime(2024, *d) for d in ((8, 30), (9, 3), (9, 4)))
     df = pl.DataFrame(
         {
-            "datetime": [friday, tuesday],
-            "instrument_id": [stock, stock],
-            "close": [100.0, 90.0],
+            "datetime": [friday, tuesday, wednesday],
+            "instrument_id": [stock] * 3,
+            "open": [98.0, 80.0, 100.0],
+            "close": [99.0, 90.0, 101.0],
         }
     )
 
-    class HoldWeekend(Strategy):
+    class Alternate(Strategy):
         def on_data(self, bars):
-            self.rebalance({stock: 1.0} if bars[stock].datetime.weekday() == 4 else {})
+            self.rebalance({} if self.get_pos(stock) else {stock: 1.0})
 
-    engine = run_backtest(df, Interval.DAILY, HoldWeekend, friction_rate=0.0)
-    assert [trade.datetime for trade in engine.trades] == [friday, tuesday]
-    assert engine.daily_df["date"].to_list() == [friday.date(), tuesday.date()]
-    assert engine.stats["total_return"] == -0.1
+    engine = run_backtest(df, Interval.DAILY, Alternate, friction_rate=0.0)
+    assert [(t.datetime, float(t.price)) for t in engine.trades] == [
+        (tuesday, 80.0),
+        (wednesday, 100.0),
+    ]
+    # 周二按收盘价 90 估值；125 股从 80 卖到 100
+    assert engine.daily_df["balance"].to_list() == [10_000.0, 11_250.0, 12_500.0]
 
 
 def test_replay_stops_at_end(run_backtest):
@@ -161,7 +166,7 @@ class TestFundingSettlement:
         friction_rate: float = 0.0,
         filled: bool = True,
     ) -> BacktestEngine:
-        """价格恒为 100，首根 bar 收盘按 weight 建仓后一直持有；``missing`` 的槽位 SYM
+        """价格恒为 100，首根 bar 收盘决定按 weight 建仓、第二根开盘成交后一直持有；``missing`` 的槽位 SYM
         没有 bar，``filled`` 时 OTHER 有、SYM 沿用上一根。"""
         slots = [i for i in range(n_bars) if i not in missing]
         others = list(missing) if filled else []
@@ -325,50 +330,54 @@ class TestFundingSettlement:
 
 
 @pytest.mark.parametrize("weight", [1.0, -2.0])
-def test_stock_holder_receives_dividends_that_go_ex_after_buying(run_backtest, weight):
-    """每天除息 5、价格跌 5：买入当天除息的那笔不归买的人，之后的归，空头照付；权益和基准都不因
-    除息变化，也不记成资金费。"""
+def test_dividend_goes_to_whoever_held_before_the_ex_date_open(run_backtest, weight):
+    """每天开盘除息 5、价格跌 5：除息日开盘才买的收不到，开盘才卖的收得到，空头照付；权益和基准
+    都不因除息变化，也不记成资金费。"""
     stock = "AAA-USD-STOCK"
+    prices = [105.0, 100.0, 95.0, 90.0]
     df = pl.DataFrame(
         {
-            "datetime": [DAY0 + timedelta(days=i) for i in range(3)],
-            "instrument_id": [stock] * 3,
-            "close": [100.0, 95.0, 90.0],
-            "cash_dividend": [5.0, 5.0, 5.0],
+            "datetime": [DAY0 + timedelta(days=i) for i in range(4)],
+            "instrument_id": [stock] * 4,
+            "open": prices,
+            "close": prices,
+            "cash_dividend": [5.0] * 4,
         }
     )
 
-    class Hold(Strategy):
+    class BuyThenSell(Strategy):
         def on_data(self, bars: dict[str, BarData]) -> None:
-            if self.get_pos(stock) == 0:
-                self.rebalance({stock: weight})
+            day = (bars[stock].datetime - DAY0).days
+            if day in (0, 2):
+                self.rebalance({stock: weight} if day == 0 else {})
 
     engine = run_backtest(
-        df, Interval.DAILY, Hold, leverage={stock: 5}, friction_rate=0.0
+        df, Interval.DAILY, BuyThenSell, leverage={stock: 5}, friction_rate=0.0
     )
 
-    # 每 1 倍 100 股，两次各收 500
+    # 第 1 天开盘 100 买入、第 3 天开盘卖出，每 1 倍 100 股：收第 2、3 天的两笔
+    assert engine.positions == {}
     assert engine.daily_df["dividends"].to_list() == pytest.approx(
-        [0, 500 * weight, 1000 * weight]
+        [0, 0, 500 * weight, 1000 * weight]
     )
-    assert engine.daily_df["balance"].to_list() == pytest.approx([10_000.0] * 3)
+    assert engine.daily_df["balance"].to_list() == pytest.approx([10_000.0] * 4)
     assert engine.stats["dividend_return"] == pytest.approx(0.1 * weight)
     assert engine.stats["funding_return"] == 0.0
-    # 基准每天再平衡：(95 + 5) / 100，再 (90 + 5) / 95
-    assert engine.daily_df["benchmark"].to_list() == pytest.approx([1, 1, 1])
+    # 基准每天再平衡：(100 + 5) / 105，再 (95 + 5) / 100
+    assert engine.daily_df["benchmark"].to_list() == pytest.approx([1, 1, 1, 1])
 
 
 @pytest.mark.parametrize(
     ("columns", "leverage", "error"),
     [
-        ((), {SYM: 3}, "no funding_rate, binance_funding_rate, cash_dividend"),
-        (CASH_COLUMNS, {}, f"no leverage for {SYM}"),
+        ((), {SYM: 3}, "no open, funding_rate, binance_funding_rate, cash_dividend"),
+        (("open", *CASH_COLUMNS), {}, f"no leverage for {SYM}"),
     ],
 )
-def test_own_bars_missing_cash_columns_or_leverage_fail_before_the_replay(
+def test_own_bars_missing_columns_or_leverage_fail_before_the_replay(
     columns, leverage, error
 ):
-    """自带数据漏了资金费、分红列或杠杆：建引擎时就说缺什么，不在回放中途报 polars 缺列或 KeyError。"""
+    """自带数据漏了开盘价、资金费、分红列或杠杆：建引擎时就说缺什么，不在回放中途报 polars 缺列或 KeyError。"""
     frame = pl.DataFrame(
         {"datetime": [DAY0], "instrument_id": [SYM], "close": [100.0]}
     ).with_columns(pl.lit(None, pl.Float64).alias(c) for c in columns)

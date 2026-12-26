@@ -24,8 +24,8 @@
 
 扩展因子表（``store`` 里的约定）的列写成 ``表名.列名``，读行情所在市场（``rows_of``）的
 那张表；市场里没有这张表的标的这些列为空。表的行是状态、只存变化，整段历史从头读起，
-每根 bar 取 ``datetime`` 不晚于它收盘那一刻（``_close``）的最后一行：策略在收盘时决策、按
-收盘价成交，那一刻已经拿到的数据都用得上，之后才有的要等下一根。各表的 ``datetime`` 由
+每根 bar 取 ``datetime`` 不晚于它收盘那一刻（``_close``）的最后一行：策略在收盘时决策、
+下一根开盘成交，收盘那一刻已经拿到的数据都用得上，之后才有的要等下一根。各表的 ``datetime`` 由
 采集器按实盘拿得到的时刻记，实盘在同一根 bar 上读到的才和回测一样。
 
 实盘与回测读同一份 OD，采集器是唯一写端。实盘多一个前提：要读的每条行情 series 都已经
@@ -137,10 +137,12 @@ class Column:
 
 
 COLUMNS: dict[str, Column] = {
-    "open": Column("kline", "first", "Open price."),
+    "open": Column(
+        "kline", "first", "Open price; orders fill at the open of the next bar."
+    ),
     "high": Column("kline", "max", "Highest price."),
     "low": Column("kline", "min", "Lowest price."),
-    "close": Column("kline", "last", "Close price; orders fill at it."),
+    "close": Column("kline", "last", "Close price."),
     "volume": Column(
         "kline",
         "sum",
