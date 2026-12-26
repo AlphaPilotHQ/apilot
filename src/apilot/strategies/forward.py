@@ -64,6 +64,7 @@ def settle_forward(
     points = []
     for slot in range(base + 1, len(grid.dts)):
         engine.settle(slot)
+        engine.close_delisted(slot)
         points.append(
             {
                 "bar": _ms(grid.dts[slot]),

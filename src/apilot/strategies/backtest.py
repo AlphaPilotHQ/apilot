@@ -179,10 +179,7 @@ class BacktestEngine:
             self._pending = run_bar(self.strategy, grid, slot, bars, self.positions)
             if self._pending is not None:
                 self._require_margin(self._pending)
-            # 退市标的在最后一根 bar 回调之后按它的 close 强平
-            for instrument_id in grid.delist_slots.get(slot, ()):
-                if pos := self.positions.get(instrument_id):
-                    self._record_fill(instrument_id, prices[instrument_id], -pos, now)
+            self.close_delisted(slot)
             # 敞口 = 多头 / 空头持仓名义占权益之比，空头为负；权益 ≤ 0 时记空
             equity = self._equity(prices)
             notionals = [
@@ -252,6 +249,13 @@ class BacktestEngine:
             self._pending = None
         self.funding_pnl += self._collect(self._funding[slot])
         self._liquidate(prices, now)
+
+    def close_delisted(self, slot: int) -> None:
+        """在它的最后一根 bar 收盘后，按收盘价平掉退市标的。"""
+        now, prices = self.grid.dts[slot], self.grid.prices(slot)
+        for instrument_id in self.grid.delist_slots.get(slot, ()):
+            if pos := self.positions.get(instrument_id):
+                self._record_fill(instrument_id, prices[instrument_id], -pos, now)
 
     def resume(
         self,

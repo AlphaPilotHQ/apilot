@@ -156,11 +156,14 @@ def test_split_between_two_days_does_not_move_the_equity(monkeypatch):
     assert [p["equity"] for p in points] == pytest.approx(balances, **CLOSE)
 
 
-def test_delisted_holding_is_closed_at_its_last_price(monkeypatch):
-    """B 停在第 11 天，那天还不知道是最后一根，之后再没有行情：按最后的收盘价平掉，不能变成 0。"""
+@pytest.mark.parametrize("missed", [(), (10, 11)])
+def test_delisted_holding_is_closed_at_its_last_price(monkeypatch, missed):
+    """B 停在第 11 天，那天还不知道是最后一根，之后再没有行情：按最后的收盘价平掉，不能变成 0。
+    停机正好跨过那天也一样。"""
     frame = _frame({B: 11})
+    days = [day for day in EVERY_DAY if day not in missed]
 
-    state, points, _ = _forward(monkeypatch, lambda _day: frame)
+    state, points, _ = _forward(monkeypatch, lambda _day: frame, days)
 
     balances = _backtest(frame).daily_df["balance"].to_list()
     assert points[-1]["equity"] == pytest.approx(balances[-1], **CLOSE)
