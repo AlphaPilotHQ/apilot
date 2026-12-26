@@ -4,6 +4,16 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
+## 2026-12-26
+
+- **美股合伙企业补上净资产**（[#66](https://github.com/AlphaPilotHQ/apilot/issues/66)）：油气管道等合伙企业报的是「合伙人权益」，原来只认「股东权益」，`stockholders_equity` 就空着，`pb`、`roe` 跟着空；没直接报总负债的，`total_liabilities` 也算不出来。
+  - 报表原始行 `financials/us` 加 4,574 行，已有的行没有动：净资产 118 家公司、3,463 个期末，总负债 42 家、1,096 个期末。每行从那份申报的 SEC 受理时刻起可用；晚间受理的，SEC 有时下一个工作日才公开。
+  - `fundamentals/1d/us` 补上净资产的有 132 个代码，补上总负债的有 41 个。例如 `EPD` 2026 年三季度末净资产 303.79 亿美元、总负债 524.29 亿美元，市净率 2.7。`metrics_ttm/us` 的 `pb`、`roe` 各补 37 个代码，`liabilities_to_assets` 补 10 个。
+  - 24 个代码有 114 处原来不是空的，沿用着更早的数，现在换成了更新一期的。例如 `ET` 2026-08-07 起的净资产由 497.37 亿改为 353.31 亿美元。这些代码是 `ARES`、`ARES-PA`、`CCLP`、`DMLP`、`EEP`、`ET`、`ET-PI`、`EVA`、`FUN`、`IEP`、`MEMP`、`MPLX`、`NS`、`NS-PA`、`NS-PB`、`NS-PC`、`NSS`、`PAA`、`PAGP`、`PBFX`、`RMP`、`RTLR`、`VNOM`、`WMLP`。
+  - 净资产取归属母公司的。只报了含少数股东的合计、分不出来的不补，见[已知缺口和口径](DATA_KNOWN_ISSUES.zh-CN.md)。
+  - 补上净资产的代码：`AB`、`AHGP`、`AM`、`AM-201903`、`AMID-201907`、`ANDX`、`APLP`、`APU`、`ARES`、`ARES-PA`、`ARLP`、`AZUR`、`BKEP`、`BKEPP`、`BPL`、`BSM`、`BWP`、`BX`、`CAPL`、`CCEC`、`CCLP`、`CELP`、`CEQP`、`CEQP-P`、`CLMT`、`CNXC-201711`、`CNXM`、`CQP`、`CVRR`、`DCP`、`DCP-PB`、`DCP-PC`、`DKL`、`DLNG`、`DLNG-PA`、`DLNG-PB`、`DM-201901`、`DMLP`、`ECOR`、`EEP`、`EMES-201905`、`ENBL`、`ENLK`、`EPD`、`EQM`、`ESBA`、`ET`、`ET-PI`、`EVA`、`EVEP`、`FISK`、`FUN`、`GEL`、`GHI`、`GLP`、`GLP-PA`、`GLP-PB`、`GPP`、`GRNT`、`GRNT-WT`、`HESM`、`IEP`、`KKR`、`KNOP`、`KRP`、`LGCY-201906`、`LMRK`、`LMRKN`、`LMRKO`、`LMRKP`、`MCEP`、`MEMP`、`MEP`、`MMLP`、`MMP`、`MNR`、`MPLX`、`NBLX`、`NEN`、`NGL`、`NGL-PB`、`NGL-PC`、`NKA`、`NMM`、`NRP`、`NS`、`NS-PA`、`NS-PB`、`NS-PC`、`NSS`、`OCIP`、`OGCP`、`OMP`、`PAA`、`PAGP`、`PBFX`、`POPE`、`PS`、`PSXP`、`PTXP`、`RANI`、`RMP`、`RTLR`、`RVLP`、`SEAL-PA`、`SEAL-PB`、`SEP`、`SGU`、`SMC`、`SNMP`、`SPH`、`SPLP`、`SPLP-PA`、`SRLP`、`STON`、`SUN`、`TCP`、`TEP`、`TGE-202004`、`TGP`、`TLP`、`TNH`、`TXO`、`UAN`、`USAC`、`VLP`、`VNOM`、`WES`、`WES-201902`、`WLKP`、`WNRL`、`WPZ`。
+  - 重新下载：需要，`financials/us`、`fundamentals/1d/us` 全部年份，`metrics_ttm/us`。用到市净率、净资产收益率、负债率的选股要重跑。
+
 ## 2026-12-25
 
 - **美股拆股 `splits/us`、分红 `dividends/us`**：补上 144 行漏掉的拆股、合股、送股、换股和分拆（[#62](https://github.com/AlphaPilotHQ/apilot/issues/62)、[#51](https://github.com/AlphaPilotHQ/apilot/issues/51)）。数据源 2016、2017 年一次送股都没有，2019 年以前的分拆几乎没有；公司拿新股换自己旧股的记在并购里，原来没有取。
