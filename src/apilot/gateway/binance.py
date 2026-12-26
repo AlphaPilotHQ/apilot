@@ -1,10 +1,10 @@
 """Binance USDⓈ-M 合约 REST gateway：USDT 本位的加密永续，单向持仓、全仓。
 
-账户的读和写都要 API key 签名：查询、下单、改杠杆传同一个 ``BinanceKey``。Binance 有两种
-账户，各走一套账户接口，行情共用：经典账户的合约钱包（``fapi``）和统一账户（Portfolio
-Margin，``papi``）；哪一种由 gateway 自己问，调用方不用管。接口与字段照官方文档和官方
-连接器（binance/binance-connector-python）。Binance 的 coin 带倍数前缀（``1000PEPE``），
-和别家的币怎么对应见 ``bars.binance_coin``，这里照抄挂牌表。
+账户的读和写都要 API key 签名：查询、下单、改杠杆传同一个 ``BinanceKey``。账户只支持统一
+账户（Portfolio Margin，``papi``）；经典账户的合约钱包是另一套接口（``fapi``），这里
+不走，账户是哪一种用 ``unified`` 问。接口与字段照官方文档和官方连接器
+（binance/binance-connector-python）。Binance 的 coin 带倍数前缀（``1000PEPE``），和别家
+的币怎么对应见 ``bars.binance_coin``，这里照抄挂牌表。
 """
 
 from __future__ import annotations
@@ -37,8 +37,10 @@ from apilot.gateway.errors import (
     OrderNotSentError,
 )
 
-#: 行情与挂牌表，两种账户共用
+#: 行情与挂牌表
 _MARKET_URL = "https://fapi.binance.com"
+#: 统一账户的账户接口
+_ACCOUNT_URL = "https://papi.binance.com/papi/v1"
 _ACCOUNT_INFO_URL = "https://api.binance.com/sapi/v1/account/info"
 _SPOT_ACCOUNT_URL = "https://api.binance.com/api/v3/account"
 _RESTRICTIONS_URL = "https://api.binance.com/sapi/v1/account/apiRestrictions"
@@ -55,7 +57,6 @@ USDT = "USDT"
 #: 结果不明的错误码（官方 10xx 里的服务端与网络故障）：请求可能已经处理
 _UNKNOWN_CODES = frozenset({-1000, -1001, -1006, -1007, -1008, -1016})
 _ORDER_NOT_FOUND = -2013
-_MARGIN_TYPE_UNCHANGED = -4046
 #: IOC 单的终态 → 回执状态；NEW、PARTIALLY_FILLED 还没到终态，不在里面
 _STATUS = {
     "FILLED": Status.ALLTRADED,
@@ -76,58 +77,10 @@ class BinanceRejectedError(ExchangeError):
 
 @dataclass(frozen=True, slots=True)
 class BinanceKey:
-    """一个 API key：要开合约交易权限、绑定调用方的出口 IP，不要提现权限。"""
+    """一个 API key：要开统一账户交易权限、绑定调用方的出口 IP，不要提现权限。"""
 
     api_key: str
     api_secret: str = field(repr=False)
-
-
-@dataclass(frozen=True, slots=True)
-class _Api:
-    """一种账户的账户接口。两种账户的参数和应答字段相同，不同的只有这里列的。"""
-
-    url: str
-    #: key 的权限（``apiRestrictions``）里管这种账户合约交易的那一项
-    permission: str
-    positions: str
-    account: str
-    #: ``account`` 应答里的净值与可用余额
-    equity: str
-    available: str
-    config: str
-    position_mode: str
-    #: 统一账户只有全仓，没有这个接口
-    margin_type: str | None
-    leverage: str
-    order: str
-
-
-_CLASSIC = _Api(
-    url="https://fapi.binance.com",
-    permission="enableFutures",
-    positions="/fapi/v3/positionRisk",
-    account="/fapi/v3/account",
-    equity="totalMarginBalance",
-    available="availableBalance",
-    config="/fapi/v1/accountConfig",
-    position_mode="/fapi/v1/positionSide/dual",
-    margin_type="/fapi/v1/marginType",
-    leverage="/fapi/v1/leverage",
-    order="/fapi/v1/order",
-)
-_UNIFIED = _Api(
-    url="https://papi.binance.com",
-    permission="enablePortfolioMarginTrading",
-    positions="/papi/v1/um/positionRisk",
-    account="/papi/v1/account",
-    equity="actualEquity",
-    available="totalAvailableBalance",
-    config="/papi/v1/um/accountConfig",
-    position_mode="/papi/v1/um/positionSide/dual",
-    margin_type=None,
-    leverage="/papi/v1/um/leverage",
-    order="/papi/v1/um/order",
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,7 +135,6 @@ class Binance:
         self._listings: dict[str, _Listing] = {}
         self._listings_loaded_at = float("-inf")
         self._listings_lock = threading.Lock()
-        self._apis: dict[str, _Api] = {}
 
     # --- HTTP ---
 
@@ -243,18 +195,6 @@ class Binance:
                 time.sleep(_RETRY_DELAY_S)
         return self._send("GET", url, params, key)
 
-    def _api(self, key: BinanceKey) -> _Api:
-        """这把 key 的账户走哪套账户接口，每把 key 只问一次。
-
-        统一账户不认经典账户的账户接口，反过来也是；账户换了种类要重启进程才认得。
-        """
-        api = self._apis.get(key.api_key)
-        if api is None:
-            info = self._get(_ACCOUNT_INFO_URL, key)
-            api = _UNIFIED if info["isPortfolioMarginRetailEnabled"] else _CLASSIC
-            self._apis[key.api_key] = api
-        return api
-
     # --- 挂牌表 ---
 
     def _load_listings(self) -> dict[str, _Listing]:
@@ -309,9 +249,13 @@ class Binance:
         是不是同一个账户看它。"""
         return str(self._get(_SPOT_ACCOUNT_URL, key, omitZeroBalances="true")["uid"])
 
+    def unified(self, key: BinanceKey) -> bool:
+        """这把 key 的账户是不是统一账户。经典账户的 key 读不了下面的账户接口，也下不了单。"""
+        return self._get(_ACCOUNT_INFO_URL, key)["isPortfolioMarginRetailEnabled"]
+
     def can_trade(self, key: BinanceKey) -> bool:
-        """这把 key 开没开合约交易权限。新建的 key 只有读取权限，查询都通，到下单才被拒。"""
-        return self._get(_RESTRICTIONS_URL, key)[self._api(key).permission]
+        """这把 key 开没开统一账户交易权限。新建的 key 只有读取权限，查询都通，到下单才被拒。"""
+        return self._get(_RESTRICTIONS_URL, key)["enablePortfolioMarginTrading"]
 
     def positions(self, key: BinanceKey) -> dict[str, models.PositionData]:
         """全部非零持仓。
@@ -325,8 +269,7 @@ class Binance:
             for instrument_id, listing in self._load_listings().items()
         }
         out: dict[str, models.PositionData] = {}
-        api = self._api(key)
-        for row in self._get(api.url + api.positions, key):
+        for row in self._get(f"{_ACCOUNT_URL}/um/positionRisk", key):
             quantity = Decimal(row["positionAmt"])
             if quantity == 0:
                 continue
@@ -344,15 +287,15 @@ class Binance:
         return out
 
     def balance(self, key: BinanceKey) -> models.BalanceData:
-        """账户净值，已含未实现盈亏。经典账户是合约钱包的保证金余额；统一账户是里面全部
-        资产（杠杆钱包和合约钱包）折成美元的市值。"""
-        api = self._api(key)
-        account = self._get(api.url + api.account, key)
-        total = Decimal(account[api.equity])
+        """账户净值，已含未实现盈亏：统一账户里全部资产（杠杆钱包和合约钱包）折成美元的
+        市值。"""
+        account = self._get(f"{_ACCOUNT_URL}/account", key)
+        # accountEquity 是打过抵押折扣的，净值取没打折的
+        total = Decimal(account["actualEquity"])
         return models.BalanceData(
             token=USDT,
             total=total,
-            hold=total - Decimal(account[api.available]),
+            hold=total - Decimal(account["totalAvailableBalance"]),
         )
 
     def holdings(
@@ -386,39 +329,28 @@ class Binance:
         Raises:
             BinanceRejectedError: 账户有挂单或持仓，持仓模式改不了。
         """
-        api = self._api(key)
-        if self._get(api.url + api.config, key)["dualSidePosition"]:
+        if self._get(f"{_ACCOUNT_URL}/um/accountConfig", key)["dualSidePosition"]:
             self._send(
                 "POST",
-                api.url + api.position_mode,
+                f"{_ACCOUNT_URL}/um/positionSide/dual",
                 {"dualSidePosition": "false"},
                 key,
             )
 
     def update_leverage(self, key: BinanceKey, instrument_id: str) -> None:
-        """把一个合约设成全仓、``universe`` 给的杠杆（保证金模式和杠杆是账户在这个合约上
-        的状态，不是订单参数）；统一账户只有全仓，只设杠杆。
+        """把一个合约的杠杆设成 ``universe`` 给的（杠杆是账户在这个合约上的状态，不是订单
+        参数）；统一账户只有全仓，保证金模式不用设。
 
         Raises:
-            BinanceRejectedError: 这个合约上有逐仓的持仓或挂单，或它不许开这么高的杠杆。
+            BinanceRejectedError: 这个合约不许开这么高的杠杆。
         """
-        symbol = self._listing(instrument_id).symbol
-        api = self._api(key)
-        if api.margin_type:
-            try:
-                self._send(
-                    "POST",
-                    api.url + api.margin_type,
-                    {"symbol": symbol, "marginType": "CROSSED"},
-                    key,
-                )
-            except BinanceRejectedError as error:
-                if error.code != _MARGIN_TYPE_UNCHANGED:
-                    raise
         self._send(
             "POST",
-            api.url + api.leverage,
-            {"symbol": symbol, "leverage": MAX_LEVERAGE},
+            f"{_ACCOUNT_URL}/um/leverage",
+            {
+                "symbol": self._listing(instrument_id).symbol,
+                "leverage": MAX_LEVERAGE,
+            },
             key,
         )
 
@@ -456,11 +388,10 @@ class Binance:
             raise OrderNotSentError(
                 f"{self.venue} order size rounds to 0 at step {listing.quantity_step}"
             )
-        api = self._api(key)
         try:
             self._send(
                 "POST",
-                api.url + api.order,
+                f"{_ACCOUNT_URL}/um/order",
                 {
                     "symbol": listing.symbol,
                     "side": "BUY" if is_buy else "SELL",
@@ -521,10 +452,9 @@ class Binance:
         Raises:
             OperationFailedError: 订单还没到终态，稍后再查。
         """
-        api = self._api(key)
         try:
             order = self._get(
-                api.url + api.order,
+                f"{_ACCOUNT_URL}/um/order",
                 key,
                 symbol=self._listing(instrument_id).symbol,
                 origClientOrderId=_client_id(client_order_id),

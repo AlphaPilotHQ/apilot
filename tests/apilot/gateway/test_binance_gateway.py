@@ -1,4 +1,4 @@
-"""Binance gateway：挂牌筛选、签名、两种账户各走哪套接口、IOC 下单与回执、按 client id
+"""Binance gateway：挂牌筛选、签名、统一账户的账户接口、IOC 下单与回执、按 client id
 核实、错误分类。"""
 
 import json
@@ -9,13 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import requests
 from apilot.constant import MAX_LEVERAGE, Offset, Side, Status
-from apilot.gateway.binance import (
-    _CLASSIC,
-    _UNIFIED,
-    Binance,
-    BinanceKey,
-    BinanceRejectedError,
-)
+from apilot.gateway.binance import Binance, BinanceKey, BinanceRejectedError
 from apilot.gateway.errors import (
     ExchangeError,
     OperationFailedError,
@@ -97,13 +91,11 @@ class _Session:
         return outcome
 
 
-def _gateway(*outcomes, api=_CLASSIC) -> Binance:
-    """挂牌表已经加载好、账户种类已经问过的 gateway，之后的请求按 ``outcomes`` 回放。"""
+def _gateway(*outcomes) -> Binance:
+    """挂牌表已经加载好的 gateway，之后的请求按 ``outcomes`` 回放。"""
     gateway = Binance()
     gateway.session = _Session(_response(200, EXCHANGE_INFO))
     gateway.universe()
-    if api:
-        gateway._apis[KEY.api_key] = api
     gateway.session = _Session(*outcomes)
     return gateway
 
@@ -228,9 +220,9 @@ def test_signed_request_matches_the_signature_example_in_the_official_docs(
     ],
 )
 def test_transient_failure_is_resent_on_queries_and_surfaces_as_unknown(failure):
-    url = "https://fapi.binance.com/fapi/v3/account"
-    gateway = _gateway(failure, _response(200, {"totalMarginBalance": "1"}))
-    assert gateway._get(url, KEY) == {"totalMarginBalance": "1"}
+    url = "https://papi.binance.com/papi/v1/account"
+    gateway = _gateway(failure, _response(200, {"actualEquity": "1"}))
+    assert gateway._get(url, KEY) == {"actualEquity": "1"}
     assert len(gateway.session.calls) == 2
 
     gateway = _gateway(*[failure] * 4)
@@ -253,85 +245,29 @@ def test_rejection_with_an_error_code_is_not_resent():
 # ---------------------------------------------------------------- 账户
 
 
-@pytest.mark.parametrize(
-    ("unified", "account", "urls"),
-    [
-        (
-            False,
-            {"totalMarginBalance": "95.5", "availableBalance": "60.25"},
-            [
-                "https://fapi.binance.com/fapi/v3/positionRisk",
-                "https://fapi.binance.com/fapi/v3/account",
-            ],
-        ),
-        (
-            True,
-            # accountEquity 是打过抵押折扣的，净值取没打折的 actualEquity
-            {
-                "accountEquity": "95.4",
-                "actualEquity": "95.5",
-                "totalAvailableBalance": "60.25",
-            },
-            [
-                "https://papi.binance.com/papi/v1/um/positionRisk",
-                "https://papi.binance.com/papi/v1/account",
-            ],
-        ),
-    ],
-    ids=["classic", "unified"],
-)
-def test_account_kind_is_asked_once_and_picks_the_api(unified, account, urls):
-    """统一账户不认合约钱包的接口（-2015），反过来也是：走错一套，这个账户读不了也下不了单。"""
+def test_account_kind_and_trade_permission_are_asked_before_trading():
+    """经典账户的 key、只有读取权限的 key，签名和现货查询都通，到读持仓或下单才是 -2015：
+    开始前要问得出来。勾了「允许合约」不算，统一账户下单认的是另一个勾。"""
     gateway = _gateway(
-        _response(200, {"isPortfolioMarginRetailEnabled": unified}),
-        _response(200, []),
-        _response(200, account),
-        _response(200, []),
-        api=None,
+        _response(200, {"isPortfolioMarginRetailEnabled": False}),
+        _response(200, {"enableFutures": True, "enablePortfolioMarginTrading": False}),
     )
 
-    _, balance = gateway.holdings(KEY)
-    gateway.positions(KEY)
-
-    assert (balance.total, balance.available) == (Decimal("95.5"), Decimal("60.25"))
-    assert [url.partition("?")[0] for url in gateway.session.urls] == [
-        "https://api.binance.com/sapi/v1/account/info",
-        *urls,
-        urls[0],
+    assert not gateway.unified(KEY)
+    assert not gateway.can_trade(KEY)
+    assert [path for _, path, _, _ in gateway.session.calls] == [
+        "/sapi/v1/account/info",
+        "/sapi/v1/account/apiRestrictions",
     ]
 
 
-@pytest.mark.parametrize(
-    ("api", "tradable"),
-    [(_CLASSIC, True), (_UNIFIED, False)],
-    ids=["classic", "unified"],
-)
-def test_can_trade_reads_the_permission_of_the_account_kind(api, tradable):
-    """两种账户的交易权限是两个勾：统一账户只勾了「允许合约」，照样下不了单。"""
-    gateway = _gateway(
-        _response(
-            200,
-            {
-                "enableReading": True,
-                "enableFutures": True,
-                "enablePortfolioMarginTrading": False,
-            },
-        ),
-        api=api,
-    )
-
-    assert gateway.can_trade(KEY) is tradable
-    assert gateway.session.calls[0][:2] == ("GET", "/sapi/v1/account/apiRestrictions")
-
-
-def test_unified_account_trades_through_its_own_api():
-    """统一账户只有全仓，没有改保证金模式的接口；client id 最长 32 个字符，执行层的 34 个
-    字符原样发会被拒。"""
+def test_leverage_and_orders_go_through_the_unified_account_api():
+    """统一账户只有全仓，没有改保证金模式的接口，杠杆设成平台的；client id 最长 32 个字符，
+    执行层的 34 个字符原样发会被拒。"""
     gateway = _gateway(
         _response(200, {"leverage": 5}),
         _response(200, ACCEPTED),
         _response(200, _receipt("FILLED", "0.012", "49341.40")),
-        api=_UNIFIED,
     )
 
     gateway.update_leverage(KEY, BTC)
@@ -346,6 +282,7 @@ def test_unified_account_trades_through_its_own_api():
         )
         for method, path, params, _ in gateway.session.calls
     ]
+    assert gateway.session.calls[0][2]["leverage"] == str(MAX_LEVERAGE)
     assert sent == [
         ("POST", "/papi/v1/um/leverage", None),
         ("POST", "/papi/v1/um/order", "a1707100" + "ab" * 12),
@@ -372,14 +309,13 @@ def test_positions_are_signed_and_balance_total_is_the_account_equity():
                 },
             ],
         ),
-        # 保证金余额 = 钱包余额 + 未实现盈亏，不能再加一遍
+        # accountEquity 是打过抵押折扣的，净值取没打折的 actualEquity
         _response(
             200,
             {
-                "totalWalletBalance": "100",
-                "totalUnrealizedProfit": "-4.5",
-                "totalMarginBalance": "95.5",
-                "availableBalance": "60.25",
+                "accountEquity": "95.4",
+                "actualEquity": "95.5",
+                "totalAvailableBalance": "60.25",
             },
         ),
     )
@@ -394,6 +330,10 @@ def test_positions_are_signed_and_balance_total_is_the_account_equity():
         Decimal("95.5"),
         Decimal("60.25"),
     )
+    assert [path for _, path, _, _ in gateway.session.calls] == [
+        "/papi/v1/um/positionRisk",
+        "/papi/v1/account",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -428,29 +368,7 @@ def test_prepare_switches_a_hedge_mode_account_to_one_way(config, posts):
     sent = [
         (m, path, p.get("dualSidePosition")) for m, path, p, _ in gateway.session.calls
     ]
-    assert sent[1:] == [("POST", "/fapi/v1/positionSide/dual", "false")] * posts
-
-
-def test_update_leverage_sets_cross_margin_and_the_platform_leverage():
-    """全仓已经是全仓时交易所报 -4046，不算失败；别的拒绝（逐仓有仓位）要抛出来，这张单不发。"""
-    unchanged = _response(400, {"code": -4046, "msg": "No need to change margin type."})
-    gateway = _gateway(unchanged, _response(200, {"leverage": 5}))
-
-    gateway.update_leverage(KEY, BTC)
-
-    assert [
-        (path, params.get("marginType"), params.get("leverage"))
-        for _, path, params, _ in gateway.session.calls
-    ] == [
-        ("/fapi/v1/marginType", "CROSSED", None),
-        ("/fapi/v1/leverage", None, str(MAX_LEVERAGE)),
-    ]
-
-    gateway = _gateway(
-        _response(400, {"code": -4048, "msg": "Margin type cannot be changed"})
-    )
-    with pytest.raises(BinanceRejectedError, match="-4048"):
-        gateway.update_leverage(KEY, BTC)
+    assert sent[1:] == [("POST", "/papi/v1/um/positionSide/dual", "false")] * posts
 
 
 # ---------------------------------------------------------------- 订单
@@ -466,7 +384,7 @@ def test_buy_is_an_ioc_limit_at_the_protect_price_on_the_tick_and_lot_grid():
     order = gateway.create_order(KEY, _order(Side.BUY, "0.0127"), MID)
 
     method, path, params, _ = gateway.session.calls[0]
-    assert (method, path) == ("POST", "/fapi/v1/order")
+    assert (method, path) == ("POST", "/papi/v1/um/order")
     assert {k: params[k] for k in params if k not in ("timestamp", "signature")} == {
         "symbol": "BTCUSDT",
         "side": "BUY",
@@ -577,7 +495,7 @@ def test_fetch_order_tells_unknown_from_unfinished():
     assert gateway.fetch_order(KEY, BTC, cloid).status is Status.ALLTRADED
     _, path, params, _ = gateway.session.calls[0]
     assert (path, params["symbol"], params["origClientOrderId"]) == (
-        "/fapi/v1/order",
+        "/papi/v1/um/order",
         "BTCUSDT",
         cloid.removeprefix("0x"),
     )
