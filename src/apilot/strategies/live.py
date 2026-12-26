@@ -40,7 +40,7 @@ def run_live(
     *,
     symbol: str,
     interval: str,
-    venue: str = Hyperliquid.venue,
+    venue: str | None = Hyperliquid.venue,
     pos_data: Mapping[str, float] | None = None,
     last_bar_dt: int | None = None,
     models: Mapping[str, ModelSnapshot] | None = None,
@@ -58,7 +58,8 @@ def run_live(
             （``bars.to_exchange``）去读、去交易，策略代码看到的仍是回测里的 id；价格是
             这家的合约单位（Hyperliquid 的 kPEPE 是 1000 枚 PEPE 的价）。
         interval: K 线周期（``Interval`` 的取值，如 1h / 4h / 1d）。
-        venue: 在哪家交易所交易，gateway 的 ``venue``。
+        venue: 在哪家交易所交易，gateway 的 ``venue``；不连交易所的（``forward``）为 None，
+            读回测的那些标的。
         pos_data: 真实持仓；退出成分的持仓标的仍加载行情，策略才读得到它。
         last_bar_dt: 上次已处理的 bar 开盘时刻（epoch 毫秒）。
         models: 因子里 ``predict()`` 引用的冻结模型。
@@ -73,7 +74,7 @@ def run_live(
         DataNotReadyError: 采集器还没采到决策 bar（下一轮轮询重试）。
     """
     requested = [s.strip() for s in symbol.split(",") if s.strip()]
-    instruments = to_exchange(requested, venue)
+    instruments = to_exchange(requested, venue) if venue else requested
     bar_interval = Interval(interval)
     # Binance 不问交易所：沙箱在美国，它不服务那里的 IP；没有的标的加载行情时报错
     if venue == Hyperliquid.venue:

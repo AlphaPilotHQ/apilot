@@ -98,7 +98,7 @@ class BacktestEngine:
     def __init__(
         self,
         grid: MarketGrid,
-        strategy: StrategySource | type[Strategy],
+        strategy: StrategySource | type[Strategy] | None,
         *,
         start: datetime,
         capital: float = 10_000.0,
@@ -108,7 +108,7 @@ class BacktestEngine:
         """
         Args:
             grid: 行情网格，``start`` 之前的槽位只作预热历史。
-            strategy: 策略源码或策略类，见 ``run_bar``。
+            strategy: 策略源码或策略类，见 ``run_bar``；只结算、不决策时（``forward``）为 None。
             start: 正式回测起点（含）。
             capital: 本金。
             size: 数量步长。默认取极小值 ≈「不做手数取整」：未显式配置精度时，
@@ -149,6 +149,12 @@ class BacktestEngine:
         self._pos_cost: defaultdict[str, float] = defaultdict(float)
         # 上次调仓时各标的的价格：那一刻杠杆 1 的腿各押满名义，剩下的权益归全仓
         self._marks: dict[str, float] = {}
+        # 上一根收盘时策略声明、等下一根开盘成交的目标权重；没调仓为 None
+        self._pending: dict[str, float] | None = None
+        self._funding = funding_flows(
+            grid.panel, grid.frame, grid.read("close"), grid.interval.step
+        )
+        self._dividends = dividend_flows(grid.panel, grid.frame)
         self.trades: list[TradeData] = []
         self._liquidations = 0
         self.daily_df: pl.DataFrame | None = None
@@ -159,10 +165,6 @@ class BacktestEngine:
         grid = self.grid
         first = bisect_left(grid.dts, self.start)
         benchmark = grid.benchmark(first)
-        funding = funding_flows(
-            grid.panel, grid.frame, grid.read("close"), grid.interval.step
-        )
-        dividends = dividend_flows(grid.panel, grid.frame)
         # 每根 bar 结算后的（时点, 权益, 多头敞口, 空头敞口, 累计手续费, 累计资金费,
         # 累计分红, 基准净值）
         marks: list[
@@ -170,34 +172,13 @@ class BacktestEngine:
                 datetime, float, float | None, float | None, float, float, float, float
             ]
         ] = []
-        # 上一根收盘时策略声明、等这一根开盘成交的目标权重
-        weights: dict[str, float] | None = None
         for slot in range(first, len(grid.dts)):
             now, prices = grid.dts[slot], grid.prices(slot)
-            # 除息在开盘前，分红归上一根就持有的仓位；资金费在盘中结，归调仓后的仓位
-            self.dividend_pnl += self._collect(dividends[slot])
-            opens = grid.opens(slot)
-            # 开盘跳空亏穿的仓位先强平，不能让调仓按正常平仓把亏损记到别的钱上
-            self._liquidate(opens, now)
-            if weights is not None:
-                targets, _ = plan_positions(
-                    # 去掉不在截面里的：上一根收盘后退市的，和权重写 0 的无关标的
-                    {i: w for i, w in weights.items() if opens.get(i)},
-                    self.positions,
-                    opens,
-                    self._equity(opens),
-                    self._steps,
-                    grid.leverage,
-                    self._min_notional,
-                )
-                self._fill_targets(targets, opens, now)
-                self._marks = opens
-            self.funding_pnl += self._collect(funding[slot])
-            self._liquidate(prices, now)
+            self.settle(slot)
             bars = grid.bars_at(slot)
-            weights = run_bar(self.strategy, grid, slot, bars, self.positions)
-            if weights is not None:
-                self._require_margin(weights)
+            self._pending = run_bar(self.strategy, grid, slot, bars, self.positions)
+            if self._pending is not None:
+                self._require_margin(self._pending)
             # 退市标的在最后一根 bar 回调之后按它的 close 强平
             for instrument_id in grid.delist_slots.get(slot, ()):
                 if pos := self.positions.get(instrument_id):
@@ -246,6 +227,77 @@ class BacktestEngine:
             by_bar, capital=self.capital, trades=self.trades
         )
         self.stats["liquidations"] = self._liquidations
+
+    def settle(self, slot: int) -> None:
+        """走一根 bar、不回调策略：开盘按上一根收盘时定的目标权重成交，再结资金费，收盘看强平。"""
+        grid = self.grid
+        now, prices, opens = grid.dts[slot], grid.prices(slot), grid.opens(slot)
+        # 除息在开盘前，分红归上一根就持有的仓位；资金费在盘中结，归调仓后的仓位
+        self.dividend_pnl += self._collect(self._dividends[slot])
+        # 开盘跳空亏穿的仓位先强平，不能让调仓按正常平仓把亏损记到别的钱上
+        self._liquidate(opens, now)
+        if self._pending is not None:
+            targets, _ = plan_positions(
+                # 去掉不在截面里的：上一根收盘后退市的，和权重写 0 的无关标的
+                {i: w for i, w in self._pending.items() if opens.get(i)},
+                self.positions,
+                opens,
+                self._equity(opens),
+                self._steps,
+                grid.leverage,
+                self._min_notional,
+            )
+            self._fill_targets(targets, opens, now)
+            self._marks = opens
+            self._pending = None
+        self.funding_pnl += self._collect(self._funding[slot])
+        self._liquidate(prices, now)
+
+    def resume(
+        self,
+        slot: int,
+        positions: dict[str, dict[str, float]],
+        targets: dict[str, float] | None,
+    ) -> None:
+        """接上 ``slot`` 收盘时停下的账本，见 ``snapshot``；现金由 ``capital`` 给。
+
+        拆股后整段历史折算过，数量按那根 bar 现在的收盘价换。停下之后才知道 ``slot`` 是它最后
+        一根的（退市），按停下时的价平掉。
+        """
+        grid = self.grid
+        prices = grid.prices(slot)
+        alive = grid.present[min(slot + 1, len(grid.dts) - 1)]
+        for instrument_id, held in positions.items():
+            column = grid.columns.get(instrument_id)
+            gone = column is None or not alive[column]
+            price = held["price"] if gone else prices[instrument_id]
+            pos = held["value"] / price
+            self.positions[instrument_id] = pos
+            self._pos_cost[instrument_id] = held["cost"] * price / held["price"]
+            self._marks[instrument_id] = held["mark"] * price / held["price"]
+            if gone:
+                self._record_fill(instrument_id, price, -pos, grid.dts[slot])
+        self._pending = targets
+
+    def snapshot(self) -> dict:
+        """最后一根收盘后的账本，能存成 JSON；仓位按金额和价格记，见 ``resume``。"""
+        prices = self.grid.prices(len(self.grid.dts) - 1)
+        return {
+            "cash": self.cash,
+            "positions": {
+                instrument_id: {
+                    "value": pos * prices[instrument_id],
+                    "price": prices[instrument_id],
+                    "mark": self._marks[instrument_id],
+                    "cost": self._pos_cost[instrument_id],
+                }
+                for instrument_id, pos in self.positions.items()
+            },
+        }
+
+    def equity(self, slot: int) -> float:
+        """``slot`` 收盘时的权益。"""
+        return self._equity(self.grid.prices(slot))
 
     def _equity(self, prices: dict[str, float]) -> float:
         """权益 = 现金 + 持仓按 ``prices`` 的市值，空头市值为负。"""
