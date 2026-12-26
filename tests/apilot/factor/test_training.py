@@ -34,6 +34,7 @@ def market() -> pl.DataFrame:
                 {
                     "datetime": [START + timedelta(hours=i) for i in range(720)],
                     "instrument_id": f"I{coin}",
+                    "open": np.r_[close[0], close[:-1]],
                     "close": close,
                     "vwap": [None] * 720,
                     "funding_rate": np.zeros(720),
@@ -70,9 +71,9 @@ def training_request(monkeypatch):
 def test_labels_align_missing_hours_membership_and_exit_grid():
     bars = pl.DataFrame(
         {
-            "datetime": [START + timedelta(hours=i) for i in [0, 1, 3, 4]] * 2,
-            "instrument_id": ["A"] * 4 + ["B"] * 4,
-            "close": [10.0, 20.0, 30.0, 40.0, 100.0, 100.0, 100.0, 100.0],
+            "datetime": [START + timedelta(hours=i) for i in [0, 1, 3, 4, 5]] * 2,
+            "instrument_id": ["A"] * 5 + ["B"] * 5,
+            "open": [99.0, 10.0, 20.0, 30.0, 40.0] + [100.0] * 5,
             "cash_dividend": 0.0,
         }
     ).sample(fraction=1, shuffle=True, seed=7)
@@ -84,8 +85,8 @@ def test_labels_align_missing_hours_membership_and_exit_grid():
     )
     first = labels.filter(pl.col("datetime") == START).sort("instrument_id")
     assert first["target"].to_list() == [None, 1.0]
-    # 两根后的退出点是 t=3，不是墙上时钟 t=2；若验证从 t=3 开始，这些行都应 purge。
-    assert first["label_end"].to_list() == [START + timedelta(hours=3)] * 2
+    # t=1 开盘买、两根后卖，退出点是 t=4，不是墙上时钟 t=3；若验证从 t=3 开始，这些行都应 purge。
+    assert first["label_end"].to_list() == [START + timedelta(hours=4)] * 2
     assert labels.filter(pl.col("datetime") == START + timedelta(hours=1)).sort(
         "instrument_id"
     )["target"].to_list() == [1.0, 0.5]
@@ -154,11 +155,11 @@ def test_unlabeled_validation_rows_are_scored_not_hidden(training_request, monke
     frame = market().with_columns(
         pl.when(
             (pl.col("instrument_id") == "I0")
-            & (pl.col("datetime") == START + timedelta(hours=681))
+            & (pl.col("datetime") == START + timedelta(hours=682))
         )
         .then(None)
-        .otherwise("close")
-        .alias("close")
+        .otherwise("open")
+        .alias("open")
     )
     monkeypatch.setattr(training, "load_bars_window", lambda *_a, **_k: Bars(frame, {}))
     result = training.train_model(**training_request)
@@ -210,12 +211,12 @@ def test_cutoff_includes_actual_label_close_when_forward_grid_has_a_gap(
     finish = START + timedelta(hours=680, minutes=30)
     training_request["end"] = finish.isoformat()
     frame = market().filter(
-        (pl.col("datetime") < finish + timedelta(hours=2))
+        (pl.col("datetime") < finish + timedelta(hours=3))
         & (pl.col("datetime") != START + timedelta(hours=681))
     )
     monkeypatch.setattr(training, "load_bars_window", lambda *_a, **_k: Bars(frame, {}))
     result = training.train_model(**training_request)
-    # 最后决策在 t=680；下一根实际是 t=682，要等到 t=683 收盘。
+    # 最后决策在 t=680；下一根实际是 t=682，在那里买入，要等到 t=683 开盘才卖出。
     assert result["model"]["usable_after"] == (START + timedelta(hours=683)).isoformat()
 
 

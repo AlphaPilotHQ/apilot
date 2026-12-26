@@ -36,7 +36,7 @@ _KEYS = ["datetime", "instrument_id"]
 def training_labels(
     bars: pl.DataFrame, horizon: int, membership: pl.Series | None
 ) -> pl.DataFrame:
-    """按共同 bar 网格算标签及其兑现时间，返回与 bars 同序的窄表。
+    """按共同 bar 网格算标签及其兑现时间（卖出那根的开盘），返回与 bars 同序的窄表。
 
     Args:
         bars: 未裁掉非成分历史的行情。
@@ -56,7 +56,7 @@ def training_labels(
     )
     # 按真实 bar 网格 purge，而非减固定小时；全市场缺某根 bar 时也不能穿过验证边界。
     return labels.with_columns(
-        panel.dts.shift(-horizon).gather(panel.slot).alias("label_end")
+        panel.dts.shift(-horizon - 1).gather(panel.slot).alias("label_end")
     )
 
 
@@ -100,7 +100,7 @@ def train_model(
             start=begin,
             end=finish,
             warmup_bars=DEFAULT_WARMUP_BARS,
-            forward_bars=horizon,
+            forward_bars=horizon + 1,
             # 标签计分红，验证报告的多空组合还结算资金费：特征没用到也要加载
             columns=[*required_columns(features), *CASH_COLUMNS],
         )
@@ -109,9 +109,10 @@ def train_model(
     bars = loaded.frame
     membership = loaded.universe.mask(bars) if loaded.universe else None
     del loaded
-    if bars["datetime"].max() < finish + horizon * bar_interval.step:
+    last_exit = finish + (horizon + 1) * bar_interval.step
+    if bars["datetime"].max() < last_exit:
         raise ResearchInputError(
-            "data must cover end plus the forward horizon; move end earlier"
+            "data must cover end plus the forward horizon and one bar; move end earlier"
         )
     labels = training_labels(bars, horizon, membership)
     in_period = bars["datetime"].is_between(begin, finish)
@@ -123,7 +124,8 @@ def train_model(
             "not enough timestamps with finite forward-return labels"
         )
     split = dates[len(dates) * 4 // 5]
-    train_mask = eligible & (labels["label_end"] < split)
+    # 验证段第一个信号要等 split 那根收盘，在它开盘兑现的标签还没有重叠
+    train_mask = eligible & (labels["label_end"] <= split)
     valid_mask = in_period & (bars["datetime"] >= split)
     if membership is not None:
         valid_mask &= membership
@@ -135,16 +137,10 @@ def train_model(
         raise ResearchInputError(
             "no training/validation rows remain after purging label overlap"
         )
-    prices = bars.select(*_KEYS, "close", *CASH_COLUMNS)
+    prices = bars.select(*_KEYS, "open", "close", *CASH_COLUMNS)
     validation_keys = [bars.select(_KEYS).filter(mask) for mask in valid_masks]
-    # 全池缺 bar 或 end 不对齐时，实际标签兑现点可能晚于 end + horizon。
-    usable_after = (
-        max(
-            finish + horizon * bar_interval.step,
-            labels["label_end"].filter(eligible).max(),
-        )
-        + bar_interval.step
-    )
+    # 全池缺 bar 或 end 不对齐时，实际标签兑现点可能更晚。
+    usable_after = max(last_exit, labels["label_end"].filter(eligible).max())
     del labels, dates
     fit = _fit_ridge if algorithm == "ridge" else _fit_lightgbm
     try:

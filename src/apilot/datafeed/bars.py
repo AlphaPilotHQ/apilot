@@ -87,7 +87,7 @@ US_EASTERN = "America/New_York"
 US_OVERNIGHT = timedelta(hours=4)
 #: 结算永续持仓的费率列。Hyperliquid 永续按这个顺序取第一个有值的：它自己的，还没有
 #: 资金费的年份（2023-05 之前）用 Binance 的；Binance 永续和综合标的反过来：Binance 的，
-#: 没有的（还没上 Binance）用 Hyperliquid 的。见 ``cash_flows``
+#: 没有的（还没上 Binance）用 Hyperliquid 的。见 ``funding_flows``
 FUNDING_COLUMNS = ("funding_rate", "binance_funding_rate")
 #: 先取 Binance 费率的标的，id 的结尾
 _BINANCE_FUNDING_FIRST = (RESEARCH_SUFFIX, BINANCE_MARKET.instrument("").id)
@@ -372,43 +372,68 @@ class Panel:
             carried[self.stale[slots, cols] & ~np.isnan(carried)] = 0.0
         return carried
 
-    def forward_return(self, frame: pl.DataFrame, bars: int) -> np.ndarray:
-        """每行持有 ``bars`` 个时间槽的收益，含期间的分红、不含资金费；那一槽这个标的没有
-        bar 或超出时间轴为 NaN。
+    def opens(
+        self, opens: np.ndarray, closes: np.ndarray, slots: int | slice = slice(None)
+    ) -> np.ndarray:
+        """[slots, 标的]：开盘时的成交价；这一槽没有 bar 的沿用上一根的收盘价，上市前为 NaN。
 
         Args:
-            frame: 建索引的那张长表，要有 ``close`` 与 ``cash_dividend``。
+            opens: 长表的 ``open`` 列。
+            closes: 长表的 ``close`` 列。
+            slots: 时间槽，一个或一段。
+        """
+        prices = self.carried(opens, slots)
+        np.copyto(prices, self.carried(closes, slots), where=self.stale[slots])
+        return prices
+
+    def forward_return(self, frame: pl.DataFrame, bars: int) -> np.ndarray:
+        """每行的信号在下一槽开盘买入、持有 ``bars`` 个时间槽后开盘卖出的收益，含期间的
+        分红、不含资金费；买卖任一槽这个标的没有 bar 或超出时间轴为 NaN。
+
+        Args:
+            frame: 建索引的那张长表，要有 ``open`` 与 ``cash_dividend``。
             bars: 按全池时间轴数的槽数，单个标的缺的 bar 也算。
 
         Returns:
             与行同序。
         """
-        close = frame["close"].to_numpy()
-        # 到这根 bar 为止每股累计分到的现金：两端之差不含建仓当根除息的那笔
+        price = frame["open"].to_numpy()
+        # 到这根 bar 为止每股累计分到的现金：两端之差不含买入当根除息的那笔
         paid = frame.select(
             pl.col("cash_dividend")
             .fill_null(0.0)
             .cum_sum()
             .over("instrument_id", order_by="datetime")
         )["cash_dividend"].to_numpy()
-        target = self.slot + bars
-        inside = target < len(self.dts)
-        later = self.row[np.where(inside, target, 0), self.col]
-        returns = close[later]
-        returns += paid[later] - paid
-        returns /= close
+        entry = self.slot + 1
+        leave = entry + bars
+        inside = leave < len(self.dts)
+        bought, sold = (
+            self.row[np.where(inside, slot, 0), self.col] for slot in (entry, leave)
+        )
+        returns = price[sold]
+        returns += paid[sold] - paid[bought]
+        returns /= price[bought]
         returns -= 1
-        returns[~inside | (self.slot[later] != target)] = np.nan
+        returns[~inside | (self.slot[bought] != entry) | (self.slot[sold] != leave)] = (
+            np.nan
+        )
         return returns
 
 
-def cash_flows(
+def dividend_flows(
+    panel: Panel, frame: pl.DataFrame, slots: int | slice = slice(None)
+) -> np.ndarray:
+    """[slots, 标的] 开盘前就持有一股，这一槽除息分到的现金；没有的为 0。"""
+    flows = panel.carried(frame["cash_dividend"].to_numpy(), slots, flow=True)
+    return np.nan_to_num(flows, copy=False)
+
+
+def funding_flows(
     panel: Panel, frame: pl.DataFrame, price: np.ndarray, step: timedelta
 ) -> np.ndarray:
-    """[时间槽, 标的] 从上一槽起持有一单位，这一槽收到的现金；空头付同样的数，没有的为 0。
-
-    回测逐槽收付、因子检验的多空组合累加，规则只有这一份。一个标的只有其中一种：股票是
-    这一槽除息的分红，永续是资金费，费率为正时多头付、为负。
+    """[时间槽, 标的] 这一槽持有一单位永续收到的资金费：费率为正时多头付、为负，空头收同样
+    的数；没有的为 0。
 
     每个永续按 ``FUNDING_COLUMNS`` 的顺序取第一个有值的费率列，Binance 永续和综合标的
     反过来。小时费率（bar 内均值）乘到下一槽开盘的实际时长，仓位只在开盘换：所有标的都没有
@@ -417,7 +442,7 @@ def cash_flows(
 
     Args:
         panel: ``frame`` 的坐标。
-        frame: 含 ``CASH_COLUMNS`` 的 bar 长表。
+        frame: 含 ``FUNDING_COLUMNS`` 的 bar 长表。
         price: [时间槽, 标的] 的估值价，资金费按它算名义额。
         step: 一根 bar 的时长，最后一槽只算这么久。
     """
@@ -440,9 +465,7 @@ def cash_flows(
     np.copyto(flows, other, where=np.where(binance, ~np.isnan(other), np.isnan(flows)))
     del other
     flows *= price
-    np.nan_to_num(np.negative(flows, out=flows), copy=False)
-    flows += np.nan_to_num(settled("cash_dividend"), copy=False)
-    return flows
+    return np.nan_to_num(np.negative(flows, out=flows), copy=False)
 
 
 #: Binance 合约代码里表示「多少枚」的前缀，长的在前

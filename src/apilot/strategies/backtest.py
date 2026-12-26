@@ -23,13 +23,13 @@ from apilot.constant import (
 from apilot.datafeed.bars import (
     CASH_COLUMNS,
     Bars,
-    cash_flows,
+    dividend_flows,
+    funding_flows,
     load_bars_window,
 )
 from apilot.models import TradeData
 from apilot.performance import calculate_statistics
 from apilot.strategies.engine import (
-    STOCK_SUFFIX,
     MarketGrid,
     plan_positions,
     run_bar,
@@ -159,9 +159,10 @@ class BacktestEngine:
         grid = self.grid
         first = bisect_left(grid.dts, self.start)
         benchmark = grid.benchmark(first)
-        flows = cash_flows(
+        funding = funding_flows(
             grid.panel, grid.frame, grid.read("close"), grid.interval.step
         )
+        dividends = dividend_flows(grid.panel, grid.frame)
         # 每根 bar 结算后的（时点, 权益, 多头敞口, 空头敞口, 累计手续费, 累计资金费,
         # 累计分红, 基准净值）
         marks: list[
@@ -174,7 +175,7 @@ class BacktestEngine:
         for slot in range(first, len(grid.dts)):
             now, prices = grid.dts[slot], grid.prices(slot)
             # 除息在开盘前，分红归上一根就持有的仓位；资金费在盘中结，归调仓后的仓位
-            self._settle(flows[slot], dividends=True)
+            self.dividend_pnl += self._collect(dividends[slot])
             opens = grid.opens(slot)
             # 开盘跳空亏穿的仓位先强平，不能让调仓按正常平仓把亏损记到别的钱上
             self._liquidate(opens, now)
@@ -191,7 +192,7 @@ class BacktestEngine:
                 )
                 self._fill_targets(targets, opens, now)
                 self._marks = opens
-            self._settle(flows[slot], dividends=False)
+            self.funding_pnl += self._collect(funding[slot])
             self._liquidate(prices, now)
             bars = grid.bars_at(slot)
             weights = run_bar(self.strategy, grid, slot, bars, self.positions)
@@ -252,23 +253,16 @@ class BacktestEngine:
             pos * prices[instrument_id] for instrument_id, pos in self.positions.items()
         )
 
-    def _settle(self, flows: np.ndarray, *, dividends: bool) -> None:
-        """收付持仓在这一槽产生的现金。
+    def _collect(self, flows: np.ndarray) -> float:
+        """把持仓在这一槽产生的现金收进账本，返回收了多少。
 
         Args:
-            flows: ``cash_flows`` 的一行，列与 ``grid.instrument_ids`` 同序。
-            dividends: 结股票的分红，还是永续的资金费。
+            flows: 每单位持仓的现金，列与 ``grid.instrument_ids`` 同序。
         """
         by_id = dict(zip(self.grid.instrument_ids, flows.tolist(), strict=True))
-        for instrument_id, pos in self.positions.items():
-            if instrument_id.endswith(STOCK_SUFFIX) is not dividends:
-                continue
-            received = pos * by_id[instrument_id]
-            self.cash += received
-            if dividends:
-                self.dividend_pnl += received
-            else:
-                self.funding_pnl += received
+        received = sum(pos * by_id[iid] for iid, pos in self.positions.items())
+        self.cash += received
+        return received
 
     def _require_margin(self, weights: dict[str, float]) -> None:
         """回测里保证金不够直接报错，策略作者当场改权重。

@@ -11,7 +11,7 @@ import numpy as np
 import polars as pl
 
 from apilot.constant import FRICTION_RATE, Interval
-from apilot.datafeed.bars import Panel, cash_flows
+from apilot.datafeed.bars import Panel, dividend_flows, funding_flows
 from apilot.factor.dsl import calculate_expressions
 from apilot.factor.preparation import (
     MIN_VALID_SHARE,
@@ -69,7 +69,7 @@ class FactorTestResult:
     #: 累计 Rank IC ``Frame``，列是 label；斜率即均值，走平即失效期
     ic_cum: Frame
     #: label → 多空组合扣费后净值 ``Frame``（列 net，起点 1）；持有 k 根按
-    #: k 份错开建仓的资金平均，没平仓的持仓按日末价格计值，末尾比最后一个信号晚 k 根
+    #: k 份错开建仓的资金平均，没平仓的持仓按下一根开盘价计值，末尾比最后一个信号晚 k 根
     long_short_nav: dict[str, Frame]
     #: ``{rows, dates, instruments, dropped_ratio}``，清洗后的样本覆盖
     coverage: dict[str, float | int]
@@ -96,6 +96,8 @@ def evaluate_factors(
 ) -> list[FactorTestResult | FactorTestFailure]:
     """对每个因子做横截面检验。
 
+    信号都在下一根开盘成交，收益从那时算起，与回测同口径。
+
     Args:
         bars: 含预热期和 ``CASH_COLUMNS`` 的行情长表，需在表内走完所有持有期。
         factors: ``{因子名: DSL 表达式}``。
@@ -116,7 +118,7 @@ def evaluate_factors(
     holds = {f"{hold * count}{unit}": hold for hold in sorted(periods)}
     panel = Panel.of(bars, bars["instrument_id"].unique().sort().to_list())
     # 所有周期共用一组信号，未到期的尾部不计入清洗损失。
-    eligible = panel.slot < len(panel.dts) - max(periods)
+    eligible = panel.slot < len(panel.dts) - max(periods) - 1
     eligible &= bars["datetime"].is_between(start, end).to_numpy()
     if membership is not None:
         eligible &= membership.to_numpy()
@@ -124,11 +126,15 @@ def evaluate_factors(
     forward_returns = {
         label: panel.forward_return(bars, hold) for label, hold in holds.items()
     }
-    # 给持仓估值：缺 bar 沿用上一根，上市前记 0（那时不会有持仓）
-    marks = np.nan_to_num(panel.carried(bars["close"].to_numpy()), copy=False)
-    # 每单位持仓累计收到的现金：持有两端之差不含开仓当根
-    received = cash_flows(panel, bars, marks, interval.step)
+    # 下面两张表的第 i 行都是第 i 槽的下一根开盘那一刻，也就是第 i 槽的信号成交的时候
+    close = bars["close"].to_numpy()
+    # 每单位持仓累计收到的现金：第 i 槽的资金费已经结了，下一根的除息在开盘前
+    received = funding_flows(panel, bars, panel.carried(close), interval.step)[:-1]
+    received += dividend_flows(panel, bars, slice(1, None))
     received.cumsum(axis=0, out=received)
+    # 成交和估值都用它；上市前记 0（那时不会有持仓）
+    marks = panel.opens(bars["open"].to_numpy(), close, slice(1, None))
+    np.nan_to_num(marks, copy=False)
     results: list[FactorTestResult | FactorTestFailure] = []
     for name, expression in factors.items():
         try:
@@ -175,7 +181,7 @@ def _test_one(
     )
     if factor.is_empty():
         raise ValueError(
-            f"no eligible signal with {max(periods.values())} forward bars in the window"
+            f"no eligible signal with {max(periods.values()) + 1} later bars in the window"
         )
     data = prepare_factor_data(factor, forward_returns)
     labels = list(periods)
@@ -316,7 +322,7 @@ def _long_short(
 
     Returns:
         摘要与扣费后净值（datetime / net，起点 1，之后每个自然日末一个点，没平仓的
-        持仓按当时价格计值）。摘要里收益年化；fees、funding（资金费与分红）是每年
+        持仓按下一根开盘价计值）。摘要里收益年化；fees、funding（资金费与分红）是每年
         对收益的贡献，付出为负。
     """
     # 首末两版之间每根 bar 都调仓：截面被清洗掉的那一根没有新持仓，但上一版照样要

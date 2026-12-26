@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from apilot.constant import DEFAULT_WARMUP_BARS, MAX_LEVERAGE, InstrumentKind
-from apilot.datafeed.bars import CASH_COLUMNS, FLOW_COLUMNS, Panel
+from apilot.datafeed.bars import CASH_COLUMNS, FLOW_COLUMNS, Panel, dividend_flows
 from apilot.factor.dsl import calculate_expressions, lookback
 from apilot.factor.expression import required_columns, validate_factors
 from apilot.factor.prediction import add_predictions
@@ -43,9 +43,8 @@ logger = logging.getLogger(__name__)
 # 净仓浮点比较容差。
 _POS_EPS: float = 1e-12
 
-STOCK_SUFFIX = f"-{InstrumentKind.STOCK}"
 #: A 股融券受限，是市场本身的规则；美股可以做空，实盘换成 xyz 永续
-_LONG_ONLY = (f"-{InstrumentKind.SPOT}", f"-CNY{STOCK_SUFFIX}")
+_LONG_ONLY = (f"-{InstrumentKind.SPOT}", f"-CNY-{InstrumentKind.STOCK}")
 
 
 def floor_to(value: float, step: float) -> float:
@@ -183,8 +182,7 @@ class MarketGrid:
             return nav
         close = self.read("close")
         # 每单位的价值：收盘价加上这一槽分到的红
-        worth = self.panel.carried(self.frame["cash_dividend"].to_numpy(), flow=True)
-        np.nan_to_num(worth, copy=False)
+        worth = dividend_flows(self.panel, self.frame)
         worth += close
         # 每段按上一槽的成分算：当期涨跌算完才换成分
         held = self.present[first:-1]
@@ -268,10 +266,9 @@ class MarketGrid:
     def opens(self, slot: int) -> dict[str, float]:
         """各标的在 ``slot`` 开盘时的成交价：这一槽没有 bar 的沿用上一根的 close；不在截面
         里的为 0。"""
-        stale = self.panel.stale[slot]
-        return self._by_id(
-            np.where(stale, self.read("close", slot), self.read("open", slot))
-        )
+        prices = self.panel.opens(self._values["open"], self._values["close"], slot)
+        prices[~self.present[slot]] = np.nan
+        return self._by_id(prices)
 
     def _by_id(self, prices: np.ndarray) -> dict[str, float]:
         return {

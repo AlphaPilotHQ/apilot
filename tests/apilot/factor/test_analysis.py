@@ -41,7 +41,7 @@ def _reversal_bars(count: int = POOL) -> pl.DataFrame:
                 {
                     "datetime": [START + timedelta(hours=i) for i in range(BARS)],
                     "instrument_id": [sym] * BARS,
-                    "open": close,
+                    "open": np.r_[close[0], close[:-1]],
                     "high": close * 1.001,
                     "low": close * 0.999,
                     "close": close,

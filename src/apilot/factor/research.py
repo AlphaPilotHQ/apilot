@@ -109,7 +109,7 @@ def backtest(
 
     Returns:
         策略因子及其检验结果、统计、按日权益与成交（超出上限只含前若干笔）。回测不加载
-        终点之后的行情，最后 ``max(factor_periods)`` 根不进检验样本。
+        终点之后的行情，最后 ``max(factor_periods) + 1`` 根不进检验样本。
 
     Raises:
         ResearchInputError: 策略代码、参数或数据集错误，附 traceback 尾部供模型修复。

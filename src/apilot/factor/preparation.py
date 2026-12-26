@@ -21,7 +21,7 @@ def prepare_factor_data(
     Args:
         factor: 非空的 datetime / instrument_id / row / factor 长表，row 是这一行在行情
             长表里的行号。
-        forward_returns: 标签 → 行情长表每一行的前向收益（``Panel.ahead`` 算出）。
+        forward_returns: 标签 → 行情长表每一行的前向收益（``Panel.forward_return`` 算出）。
 
     Returns:
         含因子值和各周期收益的有效样本。

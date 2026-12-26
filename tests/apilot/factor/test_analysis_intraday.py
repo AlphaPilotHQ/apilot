@@ -6,7 +6,7 @@ import numpy as np
 import polars as pl
 import pytest
 from apilot.constant import FRICTION_RATE, Interval
-from apilot.datafeed.bars import FLOW_COLUMNS, Panel, cash_flows
+from apilot.datafeed.bars import FLOW_COLUMNS, Panel, funding_flows
 from apilot.datafeed.bars import FUNDING_COLUMNS as FUNDING
 from apilot.factor.analysis import (
     QUANTILE_SIGNIFICANT_DIGITS,
@@ -25,6 +25,7 @@ def test_equal_weight_returns_keep_their_horizons():
         {
             "datetime": [date for date in dates for _ in rates],
             "instrument_id": [f"A{i:02d}" for i in range(50)] * 40,
+            "open": (values / (1 + rates)).reshape(-1),
             "close": values.reshape(-1),
             "volume": np.tile(rates, 40),
             "funding_rate": np.zeros(40 * len(rates)),
@@ -56,7 +57,7 @@ def test_equal_weight_returns_keep_their_horizons():
         assert result.rank_ic[label]["mean"] == pytest.approx(1)
 
 
-DAYS = 30
+DAYS = 31
 #: 结果留 RETURN_DECIMALS 位小数，手算值在半个末位以内就是同一个数
 ROUNDING = 0.5 * 10**-RETURN_DECIMALS
 
@@ -68,6 +69,7 @@ def _daily(
     *,
     column: str = "funding_rate",
     dividend: np.ndarray | float = 0.0,
+    overnight: np.ndarray | float = 0.0,
 ) -> list[FactorTestResult]:
     """日线检验；价格默认不动，多空毛收益为零，净值里只剩手续费与资金费。
 
@@ -77,14 +79,18 @@ def _daily(
         close: 天 × 标的的收盘价，或所有格子共用的一个价。
         column: 费率放在哪一列，另一列为空。
         dividend: 天 × 标的的每股分红，或所有格子共用的一个数。
+        overnight: 天 × 标的，开盘价比上一根收盘价高多少，或所有格子共用的一个数。
     """
     dates = [datetime(2025, 1, 1) + timedelta(days=i) for i in range(DAYS)]
     n = rank.shape[1]
+    close = np.broadcast_to(close, (DAYS, n))
+    opens = np.vstack([close[:1], close[:-1]]) + overnight
     bars = pl.DataFrame(
         {
             "datetime": [date for date in dates for _ in range(n)],
             "instrument_id": [f"A{i}" for i in range(n)] * DAYS,
-            "close": np.broadcast_to(close, (DAYS, n)).reshape(-1),
+            "open": opens.reshape(-1),
+            "close": close.reshape(-1),
             "volume": rank.reshape(-1),
             **{c: pl.Series([None] * (n * DAYS), dtype=pl.Float64) for c in FUNDING},
             column: np.tile(funding, DAYS),
@@ -110,8 +116,8 @@ def test_long_short_fees_follow_turnover_between_rebalances():
     (result,) = _daily(rank, np.zeros(10))
 
     assert isinstance(result, FactorTestResult)
-    # 两个周期共用有效样本：倒数第二天没有 2 天后的价格，建仓到倒数第三天
-    entries = days = DAYS - 2
+    # 两个周期共用有效样本：最后一个信号次日开盘买、再过 2 天开盘卖
+    entries = days = DAYS - 3
     daily = result.long_short["1d"]
     assert daily["fees"] == pytest.approx(
         -(1 + 2 * (entries - 1)) / days * FRICTION_RATE * 365, abs=ROUNDING
@@ -145,7 +151,7 @@ def test_long_short_long_leg_pays_funding(column):
         -daily * 1.1 * 365, abs=ROUNDING
     )
     assert result.long_short["2d"]["funding"] == pytest.approx(
-        -daily * (1.1 + 1.1**2) * (DAYS - 2) / 2 / (DAYS - 1) * 365, abs=ROUNDING
+        -daily * (1.1 + 1.1**2) * (DAYS - 3) / 2 / (DAYS - 2) * 365, abs=ROUNDING
     )
     assert result.long_short_nav["1d"]["series"]["net"][1] == pytest.approx(
         1 - FRICTION_RATE - daily * 1.1, abs=ROUNDING
@@ -164,7 +170,7 @@ def test_long_short_turnover_includes_price_drift_between_rebalances():
     gain = np.zeros(10)
     gain[-1] = 0.1
     drift = np.abs(weight * (1 + gain) / (1 + weight @ gain) - weight).sum()
-    entries = days = DAYS - 2
+    entries = days = DAYS - 3
     assert result.long_short["1d"]["fees"] == pytest.approx(
         -(1 + drift * (entries - 1)) / days * FRICTION_RATE * 365, abs=ROUNDING
     )
@@ -180,7 +186,7 @@ def test_long_short_charges_closing_on_a_dropped_cross_section():
     assert isinstance(result, FactorTestResult)
     # 建仓、第 10 天平仓、第 11 天重建，各换两条腿（换手 1）
     assert result.long_short["1d"]["fees"] == pytest.approx(
-        -3 / (DAYS - 2) * FRICTION_RATE * 365, abs=ROUNDING
+        -3 / (DAYS - 3) * FRICTION_RATE * 365, abs=ROUNDING
     )
 
 
@@ -225,6 +231,28 @@ def test_long_short_short_leg_pays_dividends():
     )
 
 
+def test_long_short_trades_at_the_open_after_the_signal():
+    """信号出来的那晚，做多最多的标的跳空涨 10%、次日开盘又除息：次日开盘才买，两样都没赚到。"""
+    close = np.full((DAYS, 10), 100.0)
+    close[1:, -1] = 110.0
+    overnight, dividend = np.zeros((DAYS, 10)), np.zeros((DAYS, 10))
+    overnight[1, -1] = dividend[1, -1] = 10.0
+
+    (result,) = _daily(
+        np.tile(np.arange(10.0), (DAYS, 1)),
+        np.zeros(10),
+        close,
+        dividend=dividend,
+        overnight=overnight,
+    )
+
+    assert isinstance(result, FactorTestResult)
+    assert result.long_short["1d"]["funding"] == 0
+    assert result.long_short_nav["1d"]["series"]["net"][-1] == pytest.approx(
+        1 - FRICTION_RATE, abs=1e-5
+    )
+
+
 def test_funding_settles_every_hour_without_a_bar():
     """缺 bar 的小时：别的标的有 bar 时小时费率沿用上一根（与回测网格一致）；所有标的
     都没有 bar 时并进上一根按实际时长结算。Binance 的结算合计记 0，沿用的话同一笔结算
@@ -242,7 +270,7 @@ def test_funding_settles_every_hour_without_a_bar():
         }
     )
 
-    flows = cash_flows(
+    flows = funding_flows(
         Panel.of(rates, ["A", "B", "C-USD-PERP"]),
         rates,
         np.ones((6, 3)),
@@ -264,6 +292,7 @@ def test_long_short_inside_one_day_does_not_fail_the_group():
         {
             "datetime": [date for date in dates for _ in rates],
             "instrument_id": [f"A{i}" for i in range(12)] * 20,
+            "open": (100 * (1 + rates) ** np.arange(-1, 19)[:, None]).reshape(-1),
             "close": (100 * (1 + rates) ** np.arange(20)[:, None]).reshape(-1),
             "volume": np.tile(rates, 20),
             "funding_rate": np.zeros(240),
