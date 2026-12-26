@@ -175,9 +175,11 @@ class BacktestEngine:
             self._settle(flows[slot], dividends=True)
             if weights is not None:
                 opens = grid.opens(slot)
+                # 开盘跳空亏穿的仓位先强平，不能让调仓按正常平仓把亏损记到别的钱上
+                self._liquidate(opens, now)
                 targets, _ = plan_positions(
-                    # 上一根是最后一根 bar 的标的已经退市，开不了仓
-                    {i: w for i, w in weights.items() if opens[i]},
+                    # 去掉不在截面里的：上一根收盘后退市的，和权重写 0 的无关标的
+                    {i: w for i, w in weights.items() if opens.get(i)},
                     self.positions,
                     opens,
                     self._equity(opens),
@@ -308,7 +310,7 @@ class BacktestEngine:
         杠杆 1 的腿各是一个小账户：钱亏完（空头涨到上次调仓时的两倍）就平掉，亏损封顶在
         押的钱。全仓仓位是杠杆大于 1 的腿，合用一份钱：不够维持保证金（名义 /
         (2 × 杠杆)）就全部平掉，平完剩下的留在账户里。亏穿的部分由交易所承担。只看
-        close：bar 内碰过强平线、收盘又回来的不算。
+        close 和调仓那一刻的 open：bar 内碰过强平线、收盘又回来的不算。
         """
         leverage = self.grid.leverage
         for instrument_id, pos in list(self.positions.items()):

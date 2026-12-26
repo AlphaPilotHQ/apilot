@@ -31,7 +31,7 @@ class _ScriptedStrategy(Strategy):
 
 @pytest.fixture
 def run_scripted(run_backtest):
-    """构造恒价（或按 prices 指定）日线跑完整回测，返回引擎。
+    """构造恒价（或按 prices 指定）日线跑完整回测，返回引擎。``opens`` 不给就等于上一根收盘价。
 
     ``params`` 传给 ``BacktestEngine``；摩擦成本默认 0，其余取引擎默认值。
     """
@@ -40,6 +40,7 @@ def run_scripted(run_backtest):
         script,
         symbols=(SYM_A,),
         prices=None,
+        opens=None,
         bars=6,
         interval=Interval.DAILY,
         **params,
@@ -49,6 +50,7 @@ def run_scripted(run_backtest):
                 "datetime": datetime(2025, 1, 1) + interval.step * i,
                 "instrument_id": sym,
                 "close": (prices or {}).get(sym, [100.0] * bars)[i],
+                **({"open": opens[sym][i]} if opens else {}),
             }
             for i in range(bars)
             for sym in symbols
@@ -95,6 +97,11 @@ class TestRebalanceEndToEnd:
         实际这条腿从没开过；池外的币不报错就是按池外的币成交。"""
         with pytest.raises(ValueError, match="not in bars"):
             run_scripted({1: [{SYM_B: 0.5}]})
+
+    def test_zero_weight_outside_the_cross_section_is_ignored(self, run_scripted):
+        """固定配置里把没有数据的标的写成 0：没有仓位要平，不能让回测在成交时报错。"""
+        engine = run_scripted({1: [{self.SYM: 0.5, SYM_B: 0.0}]})
+        assert engine.positions == {self.SYM: 50.0}
 
     def test_margin_follows_the_leverage_of_each_leg(self, run_scripted):
         """能全仓的美股永续押名义 / 杠杆：曾经凡是 xyz 一律按全额算，开不过 1 倍。"""
@@ -330,6 +337,21 @@ class TestLiquidation:
         assert engine.daily_df["balance"].to_list() == [10_000.0, 5_000.0, 0.0, 0.0]
         assert engine.stats["annual_return"] == -1.0
         assert engine.positions == {}
+        assert engine.stats["liquidations"] == 1
+
+    def test_gap_through_the_margin_is_liquidated_before_the_exit(self, run_scripted):
+        """收盘决定平仓、第二天开盘已经跳空亏穿：先强平，亏损仍封顶在押的钱。当成普通平仓的话
+        会多亏一半本金，权益变成负的。"""
+        engine = run_scripted(
+            {1: [{LLY: -1.0}], 2: [{}]},
+            symbols=(LLY,),
+            prices={LLY: [100.0, 150.0, 250.0]},
+            opens={LLY: [100.0, 100.0, 250.0]},
+            bars=3,
+            leverage=self.LEVERAGE,
+        )
+
+        assert engine.daily_df["balance"].to_list() == [10_000.0, 5_000.0, 0.0]
         assert engine.stats["liquidations"] == 1
 
     def test_rebalance_resplits_equity_between_isolated_and_cross(self, run_scripted):

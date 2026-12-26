@@ -22,7 +22,7 @@ Operators: `delay`, `delta`, `mean`, `std`, `sum`, `min`, `max`, `product`, `qua
 - Perpetuals pay or receive funding every bar: the bar's mean hourly `funding_rate` times the hours held. Longs pay when it is positive.
 - Stocks receive the cash dividend, before tax, on the bar they go ex; a stock bought on that bar does not. Shorts pay it. `xyz:` perpetuals have no dividends. The benchmark, factor test returns and model labels include dividends too.
 - US stocks (`-USD-STOCK`) are research data with no venue limits: leverage up to 5×, short positions, no borrow cost. A live run trades the `xyz:` perpetual at the leverage of its listing, often 1×, and scales down what does not fit.
-- Gross exposure is capped at 5× equity, and each leg posts notional ÷ its leverage as margin. A leg at 1× is closed once its margin is lost. Legs above 1× share one cross margin and are all closed when equity falls below maintenance (notional ÷ (2 × leverage)). Only the close is checked.
+- Gross exposure is capped at 5× equity, and each leg posts notional ÷ its leverage as margin. A leg at 1× is closed once its margin is lost. Legs above 1× share one cross margin and are all closed when equity falls below maintenance (notional ÷ (2 × leverage)). Only the close, and the open at which a rebalance fills, are checked.
 - Trades smaller than $10 are skipped, as Hyperliquid rejects them; closing a position to zero always goes through.
 - Factors and `get_values` can look back at most 366 bars, the history live trading loads.
 
