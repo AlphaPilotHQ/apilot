@@ -147,7 +147,7 @@ models = {"m_crypto": model}
 
 用免费数据重做已发表的研究，检验发表之后是否还有效，再往前走一步。
 
-- **[动量还是反转？「球队硬币」因子](https://github.com/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)，英文）：研报多空年化 39.7%，我们重算是 38.5%，发表后 28.1%；同样的规律在加密市场也有，在标普 500 没有。
+- **[静的延续，动的反转：「静延动反」因子](https://github.com/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)，英文）：研报多空年化 39.7%，我们重算是 38.5%，发表后 28.1%。同一条规则在加密市场几乎一样准，在标普 500 失灵；加进四个老因子，扣费后夏普从 0.98 升到 1.12。
 
 ## 用 AI 研究策略，实盘交易
 

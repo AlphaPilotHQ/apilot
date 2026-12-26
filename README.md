@@ -146,7 +146,7 @@ From January 8, 2025 through November 30, 2026, the Monday portfolio returned **
 
 Published research, rerun on free data, tested on the years after publication and taken one step further.
 
-- **[Momentum or reversal?](https://github.com/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)) — A Chinese broker's stock factor reported at 39.7% a year: 38.5% in our rerun, 28.1% since publication, and what is left of it in crypto and the S&P 500.
+- **[Calm continues, wild reverses](https://github.com/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)) — A Chinese broker's stock factor reported at 39.7% a year: 38.5% in our rerun, 28.1% since publication. The same rule is almost as accurate in crypto and fails in the S&P 500. Added to four classic factors, it lifts the Sharpe ratio from 0.98 to 1.12 after costs.
 
 ## Research with AI and trade live
 
