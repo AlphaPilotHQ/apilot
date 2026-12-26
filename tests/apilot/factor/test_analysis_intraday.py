@@ -227,7 +227,7 @@ def test_long_short_short_leg_pays_dividends():
 
 def test_funding_settles_every_hour_without_a_bar():
     """缺 bar 的小时：别的标的有 bar 时小时费率沿用上一根（与回测网格一致）；所有标的
-    都没有 bar 时并进下一根按实际时长结算。Binance 的结算合计记 0，沿用的话同一笔结算
+    都没有 bar 时并进上一根按实际时长结算。Binance 的结算合计记 0，沿用的话同一笔结算
     会重复扣。真实 bar 缺费率不结算。"""
     hours = [datetime(2025, 1, 1) + timedelta(hours=i) for i in range(7)]
     present = [hours[i] for i in (0, 1, 3, 4, 6)]
@@ -243,12 +243,15 @@ def test_funding_settles_every_hour_without_a_bar():
     )
 
     flows = cash_flows(
-        Panel.of(rates, ["A", "B", "C-USD-PERP"]), rates, np.ones((6, 3))
+        Panel.of(rates, ["A", "B", "C-USD-PERP"]),
+        rates,
+        np.ones((6, 3)),
+        Interval.HOUR.step,
     )
     paid = -flows.cumsum(axis=0)
 
-    # 02:00 沿用 01:00 的 2e-4；03:00 的 bar 没有费率，记 0；06:00 结算 05:00、06:00 两小时
-    assert paid[:, 0] == pytest.approx([0, 2e-4, 4e-4, 4e-4, 8e-4, 18e-4])
+    # 02:00 沿用 01:00 的 2e-4；03:00 的 bar 没有费率，记 0；04:00 连 05:00 结算两小时
+    assert paid[:, 0] == pytest.approx([1e-4, 3e-4, 5e-4, 5e-4, 13e-4, 18e-4])
     # 01:00 那笔结算只扣一次
     assert paid[:, 2] == pytest.approx([0, 8e-4, 8e-4, 8e-4, 8e-4, 8e-4])
 

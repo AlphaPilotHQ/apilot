@@ -127,7 +127,7 @@ def evaluate_factors(
     # 给持仓估值：缺 bar 沿用上一根，上市前记 0（那时不会有持仓）
     marks = np.nan_to_num(panel.carried(bars["close"].to_numpy()), copy=False)
     # 每单位持仓累计收到的现金：持有两端之差不含开仓当根
-    received = cash_flows(panel, bars, marks)
+    received = cash_flows(panel, bars, marks, interval.step)
     received.cumsum(axis=0, out=received)
     results: list[FactorTestResult | FactorTestFailure] = []
     for name, expression in factors.items():

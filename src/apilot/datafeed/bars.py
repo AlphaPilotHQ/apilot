@@ -402,23 +402,27 @@ class Panel:
         return returns
 
 
-def cash_flows(panel: Panel, frame: pl.DataFrame, price: np.ndarray) -> np.ndarray:
+def cash_flows(
+    panel: Panel, frame: pl.DataFrame, price: np.ndarray, step: timedelta
+) -> np.ndarray:
     """[时间槽, 标的] 从上一槽起持有一单位，这一槽收到的现金；空头付同样的数，没有的为 0。
 
     回测逐槽收付、因子检验的多空组合累加，规则只有这一份。一个标的只有其中一种：股票是
     这一槽除息的分红，永续是资金费，费率为正时多头付、为负。
 
     每个永续按 ``FUNDING_COLUMNS`` 的顺序取第一个有值的费率列，Binance 永续和综合标的
-    反过来。小时费率（bar 内均值）乘离上一槽的实际时长：所有标的都没有 bar 的时刻不在时间轴
-    上，那几个小时并进下一槽结算。这个标的缺 bar、别的标的有 bar 的槽位，小时费率沿用上
-    一根、结算合计记 0；真实 bar 上缺费率不结算，现货没有费率。
+    反过来。小时费率（bar 内均值）乘到下一槽开盘的实际时长，仓位只在开盘换：所有标的都没有
+    bar 的时刻不在时间轴上，那几个小时并进上一槽，归一直拿着的仓位。这个标的缺 bar、别的标的
+    有 bar 的槽位，小时费率沿用上一根、结算合计记 0；真实 bar 上缺费率不结算，现货没有费率。
 
     Args:
         panel: ``frame`` 的坐标。
         frame: 含 ``CASH_COLUMNS`` 的 bar 长表。
         price: [时间槽, 标的] 的估值价，资金费按它算名义额。
+        step: 一根 bar 的时长，最后一槽只算这么久。
     """
-    hours = panel.dts.diff().dt.total_seconds().to_numpy()[:, None] / 3600
+    held = panel.dts.shift(-1).fill_null(panel.dts[-1] + step) - panel.dts
+    hours = held.dt.total_seconds().to_numpy()[:, None] / 3600
 
     def settled(column: str) -> np.ndarray:
         flow = column in FLOW_COLUMNS

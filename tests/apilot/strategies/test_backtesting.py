@@ -298,7 +298,7 @@ class TestFundingSettlement:
     @pytest.mark.parametrize("filled", [True, False])
     def test_hour_without_bar_still_settles(self, run_backtest, filled: bool) -> None:
         """它没有 bar 的那个小时资金费照样结算，不随同时加载了哪些标的而变：别的标的有
-        bar 时那一格费率沿用上一根；都没有 bar 时那个小时不在时间轴上，并进下一格结算。"""
+        bar 时那一格费率沿用上一根；都没有 bar 时那个小时不在时间轴上，并进上一格结算。"""
         engine = self._run(
             run_backtest,
             Interval.HOUR,
@@ -310,6 +310,30 @@ class TestFundingSettlement:
         )
 
         # 01:00、02:00、03:00 三个小时
+        assert engine.funding_pnl == pytest.approx(-3.0)
+
+    def test_gap_hours_are_paid_by_whoever_held_through_them(
+        self, run_backtest
+    ) -> None:
+        """只有一个冷门币时常有整段没行情：缺口前买、缺口后第一根开盘就卖的人付全程的资金费。
+        算给缺口后的仓位的话，他能少付好几个小时。"""
+
+        class InAndOut(Strategy):
+            def on_data(self, bars: dict[str, BarData]) -> None:
+                self.rebalance({} if self.get_pos(OTHER) else {OTHER: 1.0})
+
+        df = pl.DataFrame(
+            {
+                "datetime": [DAY0 + Interval.HOUR.step * i for i in (0, 1, 4)],
+                "instrument_id": [OTHER] * 3,
+                "close": [100.0] * 3,
+                "funding_rate": [1e-4] * 3,
+            }
+        )
+
+        engine = run_backtest(df, Interval.HOUR, InAndOut)
+
+        # 01:00 开盘买、04:00 开盘卖，三个小时
         assert engine.funding_pnl == pytest.approx(-3.0)
 
     def test_daily_costs_add_back_to_price_pnl(self, run_backtest) -> None:

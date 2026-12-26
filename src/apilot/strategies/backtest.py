@@ -159,7 +159,9 @@ class BacktestEngine:
         grid = self.grid
         first = bisect_left(grid.dts, self.start)
         benchmark = grid.benchmark(first)
-        flows = cash_flows(grid.panel, grid.frame, grid.read("close"))
+        flows = cash_flows(
+            grid.panel, grid.frame, grid.read("close"), grid.interval.step
+        )
         # 每根 bar 结算后的（时点, 权益, 多头敞口, 空头敞口, 累计手续费, 累计资金费,
         # 累计分红, 基准净值）
         marks: list[
