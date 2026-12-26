@@ -41,6 +41,7 @@ from apilot.gateway.errors import (
 _MARKET_URL = "https://fapi.binance.com"
 _ACCOUNT_INFO_URL = "https://api.binance.com/sapi/v1/account/info"
 _SPOT_ACCOUNT_URL = "https://api.binance.com/api/v3/account"
+_RESTRICTIONS_URL = "https://api.binance.com/sapi/v1/account/apiRestrictions"
 _TIMEOUT_S = 10
 # 查询遇到瞬态故障原样重发的次数与间隔；下单不重发
 _RETRIES = 3
@@ -86,6 +87,8 @@ class _Api:
     """一种账户的账户接口。两种账户的参数和应答字段相同，不同的只有这里列的。"""
 
     url: str
+    #: key 的权限（``apiRestrictions``）里管这种账户合约交易的那一项
+    permission: str
     positions: str
     account: str
     #: ``account`` 应答里的净值与可用余额
@@ -101,6 +104,7 @@ class _Api:
 
 _CLASSIC = _Api(
     url="https://fapi.binance.com",
+    permission="enableFutures",
     positions="/fapi/v3/positionRisk",
     account="/fapi/v3/account",
     equity="totalMarginBalance",
@@ -113,6 +117,7 @@ _CLASSIC = _Api(
 )
 _UNIFIED = _Api(
     url="https://papi.binance.com",
+    permission="enablePortfolioMarginTrading",
     positions="/papi/v1/um/positionRisk",
     account="/papi/v1/account",
     equity="actualEquity",
@@ -303,6 +308,10 @@ class Binance:
         """这把 key 所在账户的编号。一个账户能建多把 key，子账户各有自己的编号：两把 key
         是不是同一个账户看它。"""
         return str(self._get(_SPOT_ACCOUNT_URL, key, omitZeroBalances="true")["uid"])
+
+    def can_trade(self, key: BinanceKey) -> bool:
+        """这把 key 开没开合约交易权限。新建的 key 只有读取权限，查询都通，到下单才被拒。"""
+        return self._get(_RESTRICTIONS_URL, key)[self._api(key).permission]
 
     def positions(self, key: BinanceKey) -> dict[str, models.PositionData]:
         """全部非零持仓。

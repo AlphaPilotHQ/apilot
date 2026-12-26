@@ -301,6 +301,29 @@ def test_account_kind_is_asked_once_and_picks_the_api(unified, account, urls):
     ]
 
 
+@pytest.mark.parametrize(
+    ("api", "tradable"),
+    [(_CLASSIC, True), (_UNIFIED, False)],
+    ids=["classic", "unified"],
+)
+def test_can_trade_reads_the_permission_of_the_account_kind(api, tradable):
+    """两种账户的交易权限是两个勾：统一账户只勾了「允许合约」，照样下不了单。"""
+    gateway = _gateway(
+        _response(
+            200,
+            {
+                "enableReading": True,
+                "enableFutures": True,
+                "enablePortfolioMarginTrading": False,
+            },
+        ),
+        api=api,
+    )
+
+    assert gateway.can_trade(KEY) is tradable
+    assert gateway.session.calls[0][:2] == ("GET", "/sapi/v1/account/apiRestrictions")
+
+
 def test_unified_account_trades_through_its_own_api():
     """统一账户只有全仓，没有改保证金模式的接口；client id 最长 32 个字符，执行层的 34 个
     字符原样发会被拒。"""
