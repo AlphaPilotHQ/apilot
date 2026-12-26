@@ -257,10 +257,12 @@ class BacktestEngine:
         """把持仓在这一槽产生的现金收进账本，返回收了多少。
 
         Args:
-            flows: 每单位持仓的现金，列与 ``grid.instrument_ids`` 同序。
+            flows: 每单位持仓的现金，按 ``grid.columns`` 取列。
         """
-        by_id = dict(zip(self.grid.instrument_ids, flows.tolist(), strict=True))
-        received = sum(pos * by_id[iid] for iid, pos in self.positions.items())
+        columns = self.grid.columns
+        received = sum(
+            pos * float(flows[columns[iid]]) for iid, pos in self.positions.items()
+        )
         self.cash += received
         return received
 

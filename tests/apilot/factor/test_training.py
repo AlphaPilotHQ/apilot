@@ -85,7 +85,7 @@ def test_labels_align_missing_hours_membership_and_exit_grid():
     )
     first = labels.filter(pl.col("datetime") == START).sort("instrument_id")
     assert first["target"].to_list() == [None, 1.0]
-    # t=1 开盘买、两根后卖，退出点是 t=4，不是墙上时钟 t=3；若验证从 t=3 开始，这些行都应 purge。
+    # t=1 开盘买、两根后卖，退出点是 t=4，不是墙上时钟 t=3；若验证从 t=4 开始，这些行都应 purge。
     assert first["label_end"].to_list() == [START + timedelta(hours=4)] * 2
     assert labels.filter(pl.col("datetime") == START + timedelta(hours=1)).sort(
         "instrument_id"
@@ -175,8 +175,20 @@ def test_labels_cannot_be_referenced_as_features(training_request, algorithm):
         training.train_model(**training_request)
 
 
-def test_missing_forward_buffer_is_not_a_silently_shortened_window(training_request):
-    training_request["end"] = (START + timedelta(hours=719)).isoformat()
+@pytest.mark.parametrize(
+    ("last", "missing"),
+    [
+        (681, None),
+        # 后面按钟点够两小时，但全池缺了 681 那根：最后一个信号只等得到买入，等不到卖出
+        (682, 681),
+    ],
+)
+def test_missing_forward_buffer_is_not_a_silently_shortened_window(
+    training_request, monkeypatch, last, missing
+):
+    hour = (pl.col("datetime") - START).dt.total_hours()
+    frame = market().filter(hour <= last, hour.ne_missing(missing))
+    monkeypatch.setattr(training, "load_bars_window", lambda *_a, **_k: Bars(frame, {}))
     with pytest.raises(ResearchInputError, match="end plus"):
         training.train_model(**training_request)
 
@@ -194,9 +206,9 @@ def test_training_purges_by_label_exit_not_wall_clock(training_request, monkeypa
         pass
 
     def check_datasets(_params, train_set, **kwargs):
-        # 470 个有效时间点的后 20% 从 t=587 开始；全池缺了 11 根，t=552 的标签
-        # 已兑现于验证段，不能按 587-24 小时误把它留在训练集。
-        assert train_set.num_data() == 352 * 24
+        # 470 个有效时间点的后 20% 从 t=587 开始；全池缺了 11 根，t=551 的标签
+        # 到 t=587 开盘才兑现，已在验证段，不能按 587-25 小时误把它留在训练集。
+        assert train_set.num_data() == 351 * 24
         assert kwargs["valid_sets"][0].num_data() == 94 * 24
         raise CheckedError
 
@@ -243,7 +255,7 @@ def test_dynamic_pool_masks_labels_features_and_report(training_request, monkeyp
 
     monkeypatch.setattr(training, "calculate_expressions", check_membership)
     result = training.train_model(**training_request)
-    assert result["model"]["train_rows"] == 383 * 12
+    assert result["model"]["train_rows"] == 382 * 12
     assert result["model"]["validation_rows"] == 97 * 12
     assert result["result"]["coverage"]["rows"] <= 97 * 12
 

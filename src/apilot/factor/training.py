@@ -109,8 +109,7 @@ def train_model(
     bars = loaded.frame
     membership = loaded.universe.mask(bars) if loaded.universe else None
     del loaded
-    last_exit = finish + (horizon + 1) * bar_interval.step
-    if bars["datetime"].max() < last_exit:
+    if bars["datetime"].filter(bars["datetime"] > finish).n_unique() <= horizon:
         raise ResearchInputError(
             "data must cover end plus the forward horizon and one bar; move end earlier"
         )
@@ -124,8 +123,7 @@ def train_model(
             "not enough timestamps with finite forward-return labels"
         )
     split = dates[len(dates) * 4 // 5]
-    # 验证段第一个信号要等 split 那根收盘，在它开盘兑现的标签还没有重叠
-    train_mask = eligible & (labels["label_end"] <= split)
+    train_mask = eligible & (labels["label_end"] < split)
     valid_mask = in_period & (bars["datetime"] >= split)
     if membership is not None:
         valid_mask &= membership
@@ -139,8 +137,7 @@ def train_model(
         )
     prices = bars.select(*_KEYS, "open", "close", *CASH_COLUMNS)
     validation_keys = [bars.select(_KEYS).filter(mask) for mask in valid_masks]
-    # 全池缺 bar 或 end 不对齐时，实际标签兑现点可能更晚。
-    usable_after = max(last_exit, labels["label_end"].filter(eligible).max())
+    usable_after = labels["label_end"].filter(eligible).max()
     del labels, dates
     fit = _fit_ridge if algorithm == "ridge" else _fit_lightgbm
     try:

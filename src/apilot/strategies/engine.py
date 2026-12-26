@@ -138,14 +138,15 @@ class MarketGrid:
             )
         self.panel = Panel.of(frame, self.instrument_ids)
         self.dts = self.panel.dts.to_list()
-        self._index = {iid: j for j, iid in enumerate(self.instrument_ids)}
+        #: 标的 → 它在 [时间槽, 标的] 矩阵里的列
+        self.columns = {iid: j for j, iid in enumerate(self.instrument_ids)}
         row = self.panel.row
         # 每个标的在截面里的最后一个槽位：只有来源判定退市、且末根在回放末根之前的才算退市
-        last = np.full(len(self._index), len(self.dts) - 1)
+        last = np.full(len(self.columns), len(self.dts) - 1)
         self.delist_slots: dict[int, list[str]] = {}
         for iid, ts in bars.delisted_at.items():
             if ts < self.dts[-1]:
-                j = self._index[iid]
+                j = self.columns[iid]
                 last[j] = self.panel.slot[row[-1, j]]
                 self.delist_slots.setdefault(int(last[j]), []).append(iid)
         self.present = (row >= 0) & (np.arange(len(self.dts))[:, None] <= last)
@@ -221,7 +222,7 @@ class MarketGrid:
                 is_stale=stale[j],
                 fields={name: values[j] for name, values in columns.items()},
             )
-            for iid, j in self._index.items()
+            for iid, j in self.columns.items()
             if present[j] and (members is None or iid in members)
         }
 
@@ -236,7 +237,7 @@ class MarketGrid:
         """
         self._check_history(field_name, count)
         result = np.full(count, np.nan)
-        j = self._index.get(instrument_id)
+        j = self.columns.get(instrument_id)
         if j is not None:
             window = self.read(field_name, slice(max(slot + 1 - count, 0), slot + 1), j)
             result[count - len(window) :] = window
