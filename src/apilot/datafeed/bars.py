@@ -1314,7 +1314,9 @@ def load_bars_window(
         instruments,
         interval,
         start=start - bars_span(interval, warmup_bars),
-        end_exclusive=end + interval.step + bars_span(interval, forward_bars),
+        end_exclusive=floor_time(end, interval)
+        + interval.step
+        + bars_span(interval, forward_bars),
         columns=columns,
     )
     first, last = bars.frame["datetime"].min(), bars.frame["datetime"].max()

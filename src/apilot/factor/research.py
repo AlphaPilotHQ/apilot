@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from apilot.constant import Interval
-from apilot.datafeed.bars import floor_time
 from apilot.factor.analysis import evaluate_factors
 from apilot.factor.expression import required_columns
 from apilot.factor.model import ModelSnapshot, check_usable
@@ -60,7 +59,7 @@ def factor_test(
     bar_interval = Interval(interval)
     window = {
         "start": datetime.fromisoformat(start),
-        "end": floor_time(datetime.fromisoformat(end), bar_interval),
+        "end": datetime.fromisoformat(end),
     }
     snapshots = _snapshots(models)
     try:

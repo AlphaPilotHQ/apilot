@@ -341,11 +341,16 @@ def test_window_extends_by_bars_on_both_sides(monkeypatch):
     end = START + timedelta(hours=10)
 
     load_bars_window(
-        [BTC], Interval.HOUR, start=START, end=end, warmup_bars=200, forward_bars=24
+        [BTC],
+        Interval.HOUR,
+        start=START,
+        end=end + timedelta(minutes=30),
+        warmup_bars=200,
+        forward_bars=24,
     )
 
     assert captured["start"] == START - bars_span(Interval.HOUR, 200)
-    # 含 end 的桶完整多一根，再加 24 根前向收益
+    # 含 end 的桶整根载入，end 落在桶中间也不带上下一根；再加 24 根前向收益
     assert captured["end_exclusive"] == end + timedelta(hours=1) + bars_span(
         Interval.HOUR, 24
     )
@@ -1471,7 +1476,7 @@ def _pe(instruments: list[str], **kwargs) -> dict[str, list[float | None]]:
 
 @pytest.mark.parametrize("live", [False, True])
 def test_table_rows_join_bars_that_close_after_them(metrics_table, live):
-    """日线 bar 标在零点、按当天美东 16 点（冬令时 21:00 UTC）的收盘成交：01-06 盘后 21:05
+    """日线 bar 标在零点、策略在当天美东 16 点（冬令时 21:00 UTC）收盘时决策：01-06 盘后 21:05
     才有的数据进 01-06 那根就是读到未来；01-07 收盘前 5 分钟有的，01-07 那根就用，等到 01-08
     白晚一天；正好在收盘那一刻有的也用，末根也一样。只存变化：2023 年记的状态在 2025 年的窗口
     里仍是当时的值；实盘不因为表没记采到哪就不决策。"""

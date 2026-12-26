@@ -148,8 +148,11 @@ class TestRebalanceEndToEnd:
         a, b = "AAA-USDC-PERP", "BBB-USDC-PERP"
         days = [datetime(2025, 1, 1) + timedelta(days=i) for i in range(4)]
         # B 在第 2 根缺数据
-        rows = [{"datetime": dt, "instrument_id": a, "close": 100.0} for dt in days] + [
-            {"datetime": dt, "instrument_id": b, "close": 200.0 + i}
+        rows = [
+            {"datetime": dt, "instrument_id": a, "open": 100.0, "close": 100.0}
+            for dt in days
+        ] + [
+            {"datetime": dt, "instrument_id": b, "open": 180.0, "close": 200.0 + i}
             for i, dt in enumerate(days)
             if i != 1
         ]
@@ -339,13 +342,16 @@ class TestLiquidation:
         assert engine.positions == {}
         assert engine.stats["liquidations"] == 1
 
-    def test_gap_through_the_margin_is_liquidated_before_the_exit(self, run_scripted):
-        """收盘决定平仓、第二天开盘已经跳空亏穿：先强平，亏损仍封顶在押的钱。当成普通平仓的话
-        会多亏一半本金，权益变成负的。"""
+    @pytest.mark.parametrize("exit_order", [{}, {2: [{}]}])
+    def test_gap_through_the_margin_is_liquidated_at_the_open(
+        self, run_scripted, exit_order
+    ):
+        """开盘跳空亏穿就强平，亏损封顶在押的钱，收盘跌回来也救不活。策略那天正好要平仓也一样：
+        当成普通平仓的话会多亏一半本金，权益变成负的。"""
         engine = run_scripted(
-            {1: [{LLY: -1.0}], 2: [{}]},
+            {1: [{LLY: -1.0}]} | exit_order,
             symbols=(LLY,),
-            prices={LLY: [100.0, 150.0, 250.0]},
+            prices={LLY: [100.0, 150.0, 150.0]},
             opens={LLY: [100.0, 100.0, 250.0]},
             bars=3,
             leverage=self.LEVERAGE,

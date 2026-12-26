@@ -86,7 +86,7 @@ class BacktestEngine:
     当前 bar 收盘产生信号，目标组合在下一根 bar 的 ``open`` 原子成交：收盘价算进了信号，
     看到它的时候已经买不到了，股票要等到下个交易日。末根的信号不成交。估值用 close。
     退市由来源判定（series 在回放末根之前停更），该标的在最后一根 bar 强平并移出
-    截面。仓位的钱不够时按 close 强平，见 ``_liquidate``。
+    截面。开盘和收盘时仓位的钱不够就强平，见 ``_liquidate``。
 
     Attributes:
         positions: 未平仓标的的净持仓，空为负；平掉的标的不留键。
@@ -173,10 +173,10 @@ class BacktestEngine:
             now, prices = grid.dts[slot], grid.prices(slot)
             # 除息在开盘前，分红归上一根就持有的仓位；资金费在盘中结，归调仓后的仓位
             self._settle(flows[slot], dividends=True)
+            opens = grid.opens(slot)
+            # 开盘跳空亏穿的仓位先强平，不能让调仓按正常平仓把亏损记到别的钱上
+            self._liquidate(opens, now)
             if weights is not None:
-                opens = grid.opens(slot)
-                # 开盘跳空亏穿的仓位先强平，不能让调仓按正常平仓把亏损记到别的钱上
-                self._liquidate(opens, now)
                 targets, _ = plan_positions(
                     # 去掉不在截面里的：上一根收盘后退市的，和权重写 0 的无关标的
                     {i: w for i, w in weights.items() if opens.get(i)},
@@ -310,7 +310,7 @@ class BacktestEngine:
         杠杆 1 的腿各是一个小账户：钱亏完（空头涨到上次调仓时的两倍）就平掉，亏损封顶在
         押的钱。全仓仓位是杠杆大于 1 的腿，合用一份钱：不够维持保证金（名义 /
         (2 × 杠杆)）就全部平掉，平完剩下的留在账户里。亏穿的部分由交易所承担。只看
-        close 和调仓那一刻的 open：bar 内碰过强平线、收盘又回来的不算。
+        open 和 close：bar 内碰过强平线、收盘又回来的不算。
         """
         leverage = self.grid.leverage
         for instrument_id, pos in list(self.positions.items()):
