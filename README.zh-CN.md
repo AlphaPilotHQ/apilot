@@ -21,10 +21,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-zh-dark.png">
-  <img alt="标普 500 等权，2016 年起：用今天的成分股年化 17.9%，用当天的成分股年化 12.3%" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-zh-light.png">
+  <img alt="标普 500 等权，2016 年起：用今天的成分股年化 17.8%，用当天的成分股年化 12.3%" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-zh-light.png">
 </picture>
 
-用今天的标普 500 名单回测 2016 年以来的等权组合，年化收益是 **17.9%**。改用每次调仓时的成分股，算上后来被剔除或退市的股票，年化降到 **12.3%**。两组都含分红。[复现这组回测](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
+用今天的标普 500 名单回测 2016 年以来的等权组合，年化收益是 **17.8%**。改用每次调仓时的成分股，算上后来被剔除或退市的股票，年化降到 **12.3%**。两组都含分红。[复现这组回测](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
 
 ## 免费金融数据
 
@@ -101,15 +101,15 @@ breakout = "close / delay(max(high, 20), 1) - 1"
 )
 ```
 
-[![突破因子的 Rank IC、分组收益和扣费后多空净值](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/zh-CN/factor/1ahruptlzi?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
+[![突破因子的 Rank IC、分组收益和扣费后多空净值](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/zh-CN/factor/zjw8jw6f7m?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
-[查看完整因子检验报告 ↗](https://www.alphapilot.tech/zh-CN/factor/1ahruptlzi?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
+[查看完整因子检验报告 ↗](https://www.alphapilot.tech/zh-CN/factor/zjw8jw6f7m?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
 ### 2. 用 LightGBM 合成 11 个因子
 
 成交量放大，可能是交易笔数增加，也可能是每笔交易金额变大。用过去 7 天的总成交额除以成交笔数，把平均每笔成交额与突破、主动买入、持仓量变化、资金费率等信号一起交给模型。
 
-按时间顺序留出最后 20% 的日期做验证和早停，模型在验证集上的平均 Rank IC 为 **0.084**。等最后一笔 7 天收益确定后，再用冻结的模型回测。
+按时间顺序留出最后 20% 的日期做验证和早停，模型在验证集上的平均 Rank IC 为 **0.088**。等最后一笔 7 天收益确定后，再用冻结的模型回测。
 
 ```python
 trained = train_model(
@@ -117,9 +117,9 @@ trained = train_model(
 )
 ```
 
-[![LightGBM 训练区间、11 个特征的重要性和验证集 Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/zh-CN/factor/1c454ofyzt?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
+[![LightGBM 训练区间、11 个特征的重要性和验证集 Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/zh-CN/factor/k6aqr41pzy?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
-[查看完整模型训练报告 ↗](https://www.alphapilot.tech/zh-CN/factor/1c454ofyzt?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
+[查看完整模型训练报告 ↗](https://www.alphapilot.tech/zh-CN/factor/k6aqr41pzy?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
 ### 3. 回测多空组合
 
@@ -132,16 +132,51 @@ models = {"m_crypto": model}
 
 多空两侧的目标名义金额各为账户权益的 100%（总敞口 2 倍）。每侧按波动率的倒数分配仓位，计算权重时波动率最低按 2% 计。
 
-2025 年 1 月 8 日至 2026 年 11 月 30 日，周一调仓，计入资金费和单边万三交易成本，累计收益 **55.19%**，最大回撤 **22.36%**。
+2025 年 1 月 8 日至 2026 年 11 月 30 日，周一调仓，计入资金费和单边万三交易成本，累计收益 **45.41%**，最大回撤 **23.71%**。
 
-[![周一调仓的收益曲线、多空敞口、月度收益和成交记录](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/zh-CN/backtest/9c173n3bv3?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
+[![周一调仓的收益曲线、多空敞口、月度收益和成交记录](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/zh-CN/backtest/3op0lcny74?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
 
-[查看完整回测报告 ↗](https://www.alphapilot.tech/zh-CN/backtest/9c173n3bv3?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
+[查看完整回测报告 ↗](https://www.alphapilot.tech/zh-CN/backtest/3op0lcny74?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_zh)
+
+## 用自己的账户实盘
+
+回测过的策略类，加一个函数就能在 Hyperliquid 或 Binance 永续合约上自动交易。程序一直开着，每根 K 线收盘后调一次仓。行情仍然用上面的免费数据，私钥和 API Key 只留在你的机器上。
+
+```bash
+pip install "apilot[hyperliquid]"
+```
+
+```python
+import logging
+import os
+
+import apilot as ap
+
+logging.basicConfig(level=logging.INFO)  # 打印每次决策和成交
+
+
+class Momentum(ap.Strategy):
+    factors = {"mom": "close / delay(close, 20) - 1"}
+
+    def on_data(self, bars):
+        ranked = sorted(bars, key=lambda i: bars[i].get("mom"))
+        self.rebalance({ranked[-1]: 1.0})  # 满仓过去 20 天涨得最多的
+
+
+key = ap.HyperliquidKey(os.environ["HYPERLIQUID_KEY"])  # API 钱包的私钥
+# key = ap.BinanceKey(os.environ["BINANCE_KEY"], os.environ["BINANCE_SECRET"])
+ap.trade(Momentum, "BTC-USD-PERP,ETH-USD-PERP,SOL-USD-PERP", "1d", key)
+```
+
+- **单独用一个账户。** 调仓时会平掉策略目标之外的所有仓位。账户里已有仓位时不会启动；重启后接着跑，传 `resume=True`。
+- **两家都要先切成统一账户。** Binance 的 API Key 开统一账户交易权限，绑定你的 IP，不要开提现。
+- **启动时马上按最近一根收盘的 K 线调仓，重启也一样。** 直接给目标权重的策略不受影响；每次在现有仓位上加一点的策略，重启会多加一次。
+- **停掉程序不会平仓。**
 
 ## 更多示例
 
-- **[加密货币海龟交易](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)）：经典 1983 规则在 2020–2026 年单做比特币（+179%）与做成交额前 50 币（+542%）的对比。
-- **[A 股消费科技轮动](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)）：2016–2026 年，在事后选出的 20 只龙头上跑出 17 倍，换成每天真实的沪深 300 成分股只有 1.14 倍。
+- **[加密货币海龟交易](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)）：经典 1983 规则在 2020–2026 年单做比特币（+179%）与做成交额前 50 币（+543%）的对比。
+- **[A 股消费科技轮动](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)）：2016–2026 年，在事后选出的 20 只龙头上跑出 18 倍，换成每天真实的沪深 300 成分股只有 1.7 倍。
 
 ## 研究
 

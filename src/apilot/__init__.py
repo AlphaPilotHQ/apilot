@@ -8,14 +8,25 @@ import logging as _logging
 # logging.lastResort 把 WARNING 直接打到 stderr。
 _logging.getLogger(__name__).addHandler(_logging.NullHandler())
 
-__all__ = ["BarData", "Strategy", "load_bars", "load_table"]
+__all__ = [
+    "BarData",
+    "BinanceKey",
+    "HyperliquidKey",
+    "Strategy",
+    "load_bars",
+    "load_table",
+    "trade",
+]
 
-# 策略代码与取数的公开入口。延迟加载：只 import apilot.models 等子模块时不连带加载策略运行时
+# 策略代码、取数与实盘的公开入口。延迟加载：只 import apilot.models 等子模块时不连带加载策略运行时
 _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "BarData": ("apilot.models", "BarData"),
+    "BinanceKey": ("apilot.gateway.binance", "BinanceKey"),
+    "HyperliquidKey": ("apilot.gateway.hyperliquid", "HyperliquidKey"),
     "Strategy": ("apilot.strategies.strategy", "Strategy"),
     "load_bars": ("apilot.datafeed.bars", "load_bars"),
     "load_table": ("apilot.datafeed.tables", "load_table"),
+    "trade": ("apilot.strategies.trade", "trade"),
 }
 
 

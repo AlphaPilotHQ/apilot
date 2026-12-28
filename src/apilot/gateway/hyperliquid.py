@@ -3,7 +3,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, Decimal
 from typing import Any
 
@@ -31,6 +31,21 @@ _FILL_WINDOW_MS = 60_000
 # 挂牌表进程内共用一份，过期重拉：新上的币最晚这么久之后可交易
 _LISTINGS_TTL_S = 3600
 _CLIENT_ORDER_ID_PREFIX = "0xa1707100"
+#: AlphaPilot 的 builder fee：``f`` 以十分之一基点计，50 即 0.05%。用户的授权绑定这个地址，
+#: 换地址等于让所有账户重签。
+BUILDER_FEE = {"b": "0xbe8d82c64d33fbb3324ddd7ba6c3efda1a0776a1", "f": 50}
+
+
+@dataclass(frozen=True, slots=True)
+class HyperliquidKey:
+    """API 钱包（代理钱包）的私钥，主钱包的也行；在哪个账户交易由它定。
+
+    Attributes:
+        builder_fee: 每张单给 AlphaPilot 付 0.05%（``BUILDER_FEE``）。
+    """
+
+    private_key: str = field(repr=False)
+    builder_fee: bool = True
 
 
 def new_client_order_id() -> str:

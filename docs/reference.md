@@ -26,6 +26,10 @@ Operators: `delay`, `delta`, `mean`, `std`, `sum`, `min`, `max`, `product`, `qua
 - Trades smaller than $10 are skipped, as Hyperliquid rejects them; closing a position to zero always goes through.
 - Factors and `get_values` can look back at most 366 bars, the history live trading loads.
 
+## Live trading
+
+- Hyperliquid fills carry a 0.05% builder fee, approved automatically when the key is a main wallet's. `HyperliquidKey(..., builder_fee=False)` turns it off.
+
 ## Bringing your own data
 
 A backtest reads a `Bars` table: one row per instrument per bar.

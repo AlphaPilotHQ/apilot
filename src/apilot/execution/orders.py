@@ -1,18 +1,22 @@
-"""调仓的两步：目标权重 → 目标仓位（``plan_targets``），目标仓位 − 当前仓位 → 先平后开的
-IOC 市价单意图（``plan_orders``）。"""
+"""调仓的三步：目标权重 → 目标仓位（``plan_targets``），目标仓位 − 当前仓位 → 先平后开的
+IOC 市价单意图（``plan_orders``），再一批一批发出去（``send_batch``、``send_order``）。"""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
 from apilot.constant import InstrumentKind, Offset, Side
+from apilot.gateway.errors import ExchangeError, OrderNotSentError
 from apilot.gateway.hyperliquid import new_client_order_id
-from apilot.models import Market, OrderRequest
+from apilot.models import Market, OrderData, OrderRequest
 from apilot.strategies.engine import check_weights, plan_positions
 
 # 只做 taker：IOC 保护价相对 mid 的偏离。主流币种 1% 足够吃穿盘口，成交价仍是盘口价。
 TAKER_SLIPPAGE = Decimal("0.01")
+#: 一个账户同时在途的单数：交易所处理一张单约 1 秒，逐张等的话，二十几张单的头尾差半分钟
+_PARALLEL_ORDERS = 8
 
 
 def plan_targets(
@@ -136,3 +140,35 @@ def plan_orders(
         else:
             opens.append(order_request(market, target - current, Offset.OPEN, slippage))
     return closes, opens
+
+
+def send_batch[T](
+    gateway,
+    requests: list[OrderRequest],
+    send: Callable[[OrderRequest, Decimal | None], T],
+) -> list[T]:
+    """把一批单并行交给 ``send(request, mid)``，各单互相独立；全部有了结果才返回，或抛出其中
+    一张的异常。先平后开要分两批：平仓单都有了回执，释放的保证金才能给开仓单用。"""
+    mids = gateway.mids(request.instrument_id for request in requests)
+    with ThreadPoolExecutor(_PARALLEL_ORDERS) as pool:
+        return list(
+            pool.map(send, requests, [mids.get(r.instrument_id) for r in requests])
+        )
+
+
+def send_order(
+    gateway, signer, request: OrderRequest, market: Market, mid: Decimal | None
+) -> OrderData:
+    """发一张单，``signer`` 是 gateway 给订单签名用的凭证。永续开仓前先设好这个标的在交易所的
+    杠杆：它是账户的状态，不是订单参数。
+
+    Raises:
+        OrderNotSentError: 单没发出去：缺中间价、数量取整为零，或交易所拒绝设杠杆。
+        OperationFailedError: 结果不明，可能已经成交。
+    """
+    if request.offset is Offset.OPEN and market.instrument.kind is InstrumentKind.PERP:
+        try:
+            gateway.update_leverage(signer, request.instrument_id)
+        except ExchangeError as exc:
+            raise OrderNotSentError(f"leverage not set: {exc}") from exc
+    return gateway.create_order(signer, request, mid)

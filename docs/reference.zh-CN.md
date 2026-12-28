@@ -26,6 +26,10 @@
 - 不到 10 美元的调仓会跳过，因为 Hyperliquid 会拒单；平仓到零不受此限。
 - 因子和 `get_values` 最多回看 366 根 bar，和实盘加载的历史一样长。
 
+## 实盘
+
+- Hyperliquid 的成交带 0.05% 的 builder fee，填主钱包私钥时自动授权；`HyperliquidKey(..., builder_fee=False)` 关闭。
+
 ## 接自己的数据
 
 回测读一张 `Bars` 表，每个标的每根 bar 一行。
