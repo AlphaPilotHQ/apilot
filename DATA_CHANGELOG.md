@@ -4,6 +4,13 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
+## 2026-12-29
+
+- **美股 `BOLD` 改叫 `AATD`，历史接上了**（[#69](https://github.com/AlphaPilotHQ/apilot/issues/69)）：Boundless Bio 2026-12-22 做 30 合 1，同一天改名 Serapha Bio、代码换成 `AATD`，历史断成了两截。现在都在 `AATD` 下，日线从 2024-03-28 开始，不再有 `BOLD`。
+  - `splits/us` 补上这次合股，复权后 2026-12-22 涨 8.6%。2026-12-21 每股 2.25 美元的特别分红，还有财报日历、股数、公司编号，一起挪到 `AATD`。
+  - `shares/us` 里 `BOLD` 2016–2019 年的 8 行是 Audentes 的，它以前也用这个代码，改挂到 `BOLD-202001`。
+  - 重新下载：用到这只股票的才需要，`kline/1d/us`、`fundamentals/1d/us`、`events/1d/us` 2024–2026 年，`kline/1h/us` 2024 年 3 月起，以及 `splits/us`、`dividends/us`、`shares/us`、`ciks/us`、`earnings/us`、`profile/us`、`metrics_ttm/us`。
+
 ## 2026-12-26
 
 - **美股合伙企业补上净资产**（[#66](https://github.com/AlphaPilotHQ/apilot/issues/66)）：油气管道等合伙企业报的是「合伙人权益」，原来只认「股东权益」，`stockholders_equity` 就空着，`pb`、`roe` 跟着空；没直接报总负债的，`total_liabilities` 也算不出来。
