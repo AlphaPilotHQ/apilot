@@ -5,7 +5,7 @@ picked in 2016, and once on the members of each day, including stocks that were 
 or delisted. Prices, costs and the engine are the same; only the member list differs. SPY is
 there for reference. Returns include cash dividends, before tax.
 
-No account or key. Run: python examples/survivorship_bias.py (about two minutes)
+No account or key. Run: python research/survivorship_bias.py (about two minutes)
 """
 
 from datetime import datetime

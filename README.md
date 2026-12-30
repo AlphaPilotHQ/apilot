@@ -23,7 +23,7 @@ Crypto, US and China stocks, delisted ones included, from research to live tradi
   <img alt="Equal-weight S&P 500 from 2016: 17.8% a year on today's members, 12.3% on the members of each day" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-light.png">
 </picture>
 
-An equal-weight S&P 500 portfolio starting in 2016 returned **17.8% a year** using today's constituents. With the constituents at each rebalance, including stocks later dropped or delisted, it returned **12.3%**. Both figures include dividends. [Reproduce the comparison](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
+An equal-weight S&P 500 portfolio starting in 2016 returned **17.8% a year** using today's constituents. With the constituents at each rebalance, including stocks later dropped or delisted, it returned **12.3%**. Both figures include dividends. [Reproduce the comparison](https://github.com/AlphaPilotHQ/apilot/blob/main/research/survivorship_bias.py)
 
 ## Free financial data
 
@@ -175,13 +175,13 @@ ap.trade(Momentum, "BTC-USD-PERP,ETH-USD-PERP,SOL-USD-PERP", "1d", key)
 ## More examples
 
 - **[Turtle trading on crypto](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)) — The 1983 rules from 2020 to 2026 on Bitcoin alone (+179%) versus the 50 most traded coins (+552%).
-- **[China consumer & tech rotation](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)) — From 2016 to 2026, 18× on 20 hindsight-picked leaders versus 1.7× on the daily CSI 300 constituents.
 
 ## Research
 
-Published research, rerun on free data, tested on the years after publication and taken one step further.
+Original studies and replications with public data and runnable code.
 
 - **[Calm continues, wild reverses](https://github.com/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)) — A Chinese broker's stock factor reported at 39.7% a year: 38.5% in our rerun, 28.1% since publication. The same rule is almost as accurate in crypto and fails in the S&P 500. Added to four classic factors, it lifts the Sharpe ratio from 0.98 to 1.12 after costs.
+- **[China consumer & tech rotation](https://github.com/AlphaPilotHQ/apilot/blob/main/research/consumer_tech.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/consumer_tech.ipynb)) — From 2016 to 2026, 18× on 20 hindsight-picked leaders versus 1.7× on the daily CSI 300 constituents.
 
 ## Research with AI and trade live
 

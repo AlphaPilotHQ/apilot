@@ -43,7 +43,7 @@ A backtest reads a `Bars` table: one row per instrument per bar.
 | `binance_funding_rate` | Binance funding, sum within the bar; null where there is none |
 | `cash_dividend` | Cash distribution per share, including US fund capital gains, on the same share basis as `close`. The first available bar on or after the ex-date reflects the entitlement. Payment can come later. |
 
-Both funding columns and `cash_dividend` must be there, even if all null. Wrap the table in `Bars(df, delisted_at={}, leverage=leverage)`, where `leverage` maps each instrument ID to its leverage (1 for spot and mainland China stocks). Use these bars instead of `load_backtest_bars(...)` in the [S&P 500 example](../examples/survivorship_bias.py).
+Both funding columns and `cash_dividend` must be there, even if all null. Wrap the table in `Bars(df, delisted_at={}, leverage=leverage)`, where `leverage` maps each instrument ID to its leverage (1 for spot and mainland China stocks). Use these bars instead of `load_backtest_bars(...)` in the [S&P 500 example](../research/survivorship_bias.py).
 
 ## Data
 

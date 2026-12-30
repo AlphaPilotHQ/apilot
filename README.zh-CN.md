@@ -24,7 +24,7 @@
   <img alt="标普 500 等权，2016 年起：用今天的成分股年化 17.8%，用当天的成分股年化 12.3%" src="https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/survivorship-zh-light.png">
 </picture>
 
-用今天的标普 500 名单回测 2016 年以来的等权组合，年化收益是 **17.8%**。改用每次调仓时的成分股，算上后来被剔除或退市的股票，年化降到 **12.3%**。两组都含分红。[复现这组回测](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/survivorship_bias.py)
+用今天的标普 500 名单回测 2016 年以来的等权组合，年化收益是 **17.8%**。改用每次调仓时的成分股，算上后来被剔除或退市的股票，年化降到 **12.3%**。两组都含分红。[复现这组回测](https://github.com/AlphaPilotHQ/apilot/blob/main/research/survivorship_bias.py)
 
 ## 免费金融数据
 
@@ -176,13 +176,13 @@ ap.trade(Momentum, "BTC-USD-PERP,ETH-USD-PERP,SOL-USD-PERP", "1d", key)
 ## 更多示例
 
 - **[加密货币海龟交易](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)）：经典 1983 规则在 2020–2026 年单做比特币（+179%）与做成交额前 50 币（+552%）的对比。
-- **[A 股消费科技轮动](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)）：2016–2026 年，在事后选出的 20 只龙头上跑出 18 倍，换成每天真实的沪深 300 成分股只有 1.7 倍。
 
 ## 研究
 
-用免费数据重做已发表的研究，检验发表之后是否还有效，再往前走一步。
+用公开数据做原创研究、复现研报，每篇都附可运行的代码。
 
 - **[静的延续，动的反转：「静延动反」因子](https://github.com/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/team_coin.ipynb)，英文）：研报多空年化 39.7%，我们重算是 38.5%，发表后 28.1%。同一条规则在加密市场几乎一样准，在标普 500 失灵；加进四个老因子，扣费后夏普从 0.98 升到 1.12。
+- **[A 股消费科技轮动](https://github.com/AlphaPilotHQ/apilot/blob/main/research/consumer_tech.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/research/consumer_tech.ipynb)）：2016–2026 年，在事后选出的 20 只龙头上跑出 18 倍，换成每天真实的沪深 300 成分股只有 1.7 倍。
 
 ## 用 AI 研究策略，实盘交易
 
