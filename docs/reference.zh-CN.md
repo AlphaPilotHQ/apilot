@@ -41,7 +41,7 @@
 | `open`、`high`、`low`、`close`、`volume` | `open`、`close` 必填 |
 | `funding_rate` | Hyperliquid 每小时资金费率在 bar 内的均值，没有就留空 |
 | `binance_funding_rate` | Binance 资金费在 bar 内的合计，没有就留空 |
-| `cash_dividend` | 在这根 bar 除息的每股现金分红，和 `close` 同一个股数口径，没有就留空 |
+| `cash_dividend` | 每股现金分配，含美股基金的资本利得分配，和 `close` 同一个股数口径。除息日第一根可用的 bar 计入持有权益，停牌时顺延到复牌，实际派发日可更晚 |
 
 两个资金费列和分红列都要有，可以全空。把[标普 500 等权回测](../examples/survivorship_bias.py)中的 `load_backtest_bars(...)` 换成 `Bars(df, delisted_at={}, leverage=leverage)`。`leverage` 是从标的 ID 到杠杆倍数的字典，现货和 A 股填 1。
 

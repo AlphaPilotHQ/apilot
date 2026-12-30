@@ -153,8 +153,9 @@ COLUMNS: dict[str, Column] = {
     "cash_dividend": Column(
         "kline",
         "sum",
-        "Cash dividend per share of a stock that goes ex on this bar, in the same "
-        "split-adjusted shares as close; 0 on other bars, null for perps and spot.",
+        "Cash distribution per share going ex on this bar, including US fund "
+        "capital gains, on the same split-adjusted basis as close. Zero on "
+        "other stock bars and null for perps and spot.",
     ),
     "trade_count": Column(
         "kline", "sum", "Number of trades, over the same span as volume."
