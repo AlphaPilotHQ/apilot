@@ -54,6 +54,8 @@ EXCHANGE_INFO = {
             "BTCUSDT", "BTC", step="0.001", tick="0.10", band="0.03", notional="50"
         ),
         _symbol("1000PEPEUSDT", "1000PEPE", step="1", tick="0.0000001", band="0.15"),
+        _symbol("PREDICTUSDT", "PREDICT", step="1", tick="0.0001", band="0.1")
+        | {"underlyingType": "PREMARKET"},
         _symbol("AAPLUSDT", "AAPL", step="0.01", tick="0.01", band="0.1")
         | {"contractType": "TRADIFI_PERPETUAL", "underlyingType": "EQUITY"},
         _symbol("ETHUSDC", "ETH", step="0.001", tick="0.01", band="0.1")
@@ -146,10 +148,11 @@ def _no_sleep(monkeypatch):
 
 def test_universe_keeps_only_trading_usdt_crypto_perpetuals():
     """股票类合约、USDC 本位、交割合约、停止交易等结算的都不能进来：策略的权重会落到它们
-    上，前三种和综合行情不是一个标的，最后一种下不了单。"""
+    上，前三种和综合行情不是一个标的，最后一种下不了单。盘前合约（PREDICT）行情里有，要能
+    下单。"""
     markets = _gateway().universe()
 
-    assert set(markets) == {BTC, PEPE}
+    assert set(markets) == {BTC, PEPE, "PREDICT-USDT-PERP"}
     # 数量步长取限价单的（LOT_SIZE），不是市价单的；杠杆是平台的总仓位上限
     assert markets[BTC].quantity_step == Decimal("0.001")
     assert markets[PEPE].leverage == MAX_LEVERAGE

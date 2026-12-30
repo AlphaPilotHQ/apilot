@@ -244,8 +244,8 @@ class Binance:
     def _load_listings(self) -> dict[str, _Listing]:
         """``{标的 ID: 挂牌}``：在交易的 USDT 本位加密永续；用到时加载，过期重拉。
 
-        股票、商品类合约（``underlyingType`` 不是 ``COIN``）、USDC 本位、交割合约和已经
-        停止交易等待结算的都不在里面。
+        还没有现货的币先上的盘前合约（``PREMARKET``）也算，和行情里收的一样。股票、商品类
+        合约、USDC 本位、交割合约和已经停止交易等待结算的都不在里面。
         """
         with self._listings_lock:
             if time.monotonic() - self._listings_loaded_at > _LISTINGS_TTL_S:
@@ -256,7 +256,7 @@ class Binance:
                     if row["contractType"] == "PERPETUAL"
                     and row["status"] == "TRADING"
                     and row["quoteAsset"] == USDT
-                    and row["underlyingType"] == "COIN"
+                    and row["underlyingType"] in ("COIN", "PREMARKET")
                 ]
                 self._listings = {
                     listing.instrument.id: listing for listing in listings
