@@ -4,6 +4,24 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
+## 2026-12-30
+
+- **加密永续下架后又重新上市的，新旧合约分开了**（[#89](https://github.com/AlphaPilotHQ/apilot/issues/89)）：Binance 会把下架合约的代码再给新合约用，有的还换了项目：`LIT` 原来是 Litentry，现在是 Lighter；`PUMP` 原来是 PumpBTC，现在是 Pump.fun。两段历史原来接在一个代码下，持仓会从旧合约的最后价跳到新合约的开盘价，成交额、动量的回看窗口也混进了旧合约。例如旧 `LIT` 停在 0.592，原来接着的下一根从 3.734 开始，回测里算成涨了 531%。
+  - 旧合约改名成代码加最后交易的年月，记为已退市，共 12 个：`AERGO-202503`、`AIA-202512`、`BNX-202302`、`CTK-202404`、`CVC-202211`、`CVX-202405`、`FTT-202211`、`ICP-202206`、`LIT-202501`、`PUMP-202506`、`SLP-202405`、`TLM-202206`。原来的代码只剩新合约。小时线、日线、资金费和持仓量一起改，协议手续费里改了 `CVX`、`SLP`。
+  - 现货 `spot/1h/crypto` 按永续的末根分开，之后的现货仍在原来的代码下；换了项目的 `LIT`、换了面额的 `BNX`，旧现货全部归旧代码。
+  - Hyperliquid 也没有行情的才分开。`MAVIA` 在 Binance 停的那 100 天，Hyperliquid 一直在交易，还是一个代码；那段的小时线从 2025-03-23 起才有，更早只有日线。
+  - 新合约要有 30 根自己的日线才进 `all_top80pct` 这些池，不再沿用旧合约的成交额。例如 `PUMP` 2025-07-10 上市，2025-08-10 才进池。
+- **加密永续补上缺的行情**：Binance 按月的归档漏了几天，`BNX`、`LIT` 旧合约补 484 根小时线（[#88](https://github.com/AlphaPilotHQ/apilot/issues/88)）。综合行情 `kline/1h/crypto` 在 Binance 停牌、上市前那段没有用上 Hyperliquid 的，补 119 根小时线：`MAVIA` 89、`LIT` 26、`PUMP` 4（[#90](https://github.com/AlphaPilotHQ/apilot/issues/90)）；`MAVIA` 更早的 96 天只有日线，补进 `kline/1d/crypto`。
+- **Binance 资金费**：旧合约结算以后归档里还有费率，那时已经没有持仓，去掉 8 个合约的 36 次（[#91](https://github.com/AlphaPilotHQ/apilot/issues/91)）。`TLM`、`ICP`、`BNX` 旧合约原来几乎没有资金费，补上 3,203 次，2021-05 至 2023-02；`LIT` 旧合约 2022 年缺的 11 次也补了。停牌期间留下的 446 行持仓量也去掉了。
+- **综合行情用 Hyperliquid 价格补的那 119 根，资金费也用 Hyperliquid 的**：`funding/1h/crypto` 里 `LIT` 26 小时、`PUMP` 4 小时、`MAVIA` 停牌那段的 `binance_funding_rate` 原来不是空的，会盖住 Hyperliquid 的费率，现在留空。只改了每小时的数；跨过切换时刻的 4 小时线和日线，`load_bars` 仍会少算一部分 Hyperliquid 的资金费。
+- **`PREDICT` 补上头 46 天 23 小时**（[#80](https://github.com/AlphaPilotHQ/apilot/issues/80)、[#84](https://github.com/AlphaPilotHQ/apilot/issues/84)）：它 2026-10-25 在 Binance 上的是盘前合约，还没有现货，2026-12-11 才转成普通永续，原来转正以后才采。现在综合行情从 2026-10-25 起，补 1,127 根小时线、47 根日线、282 次资金费和 629 小时的持仓量（到 11-20；2026-10-29 23:00 那一行没有准确的快照，空着）。
+  - 从 2026-11-25 起它进了 `all_top80pct`。
+  - 以后加密的盘前合约从上市起就采。没上市公司的盘前合约（如 `OPENAIUSDT`）仍然不采。
+- 重新下载：需要。自己下载文件的，`index.json` 也要一起更新，里面有新加的 12 个代码。
+  - 2020–2025 年：`kline/1h/crypto`、`kline/1d/crypto`、`kline/1h/binance`、`kline/1d/binance`、`spot/1h/crypto`、`funding/1h/binance`、`funding/1h/crypto`，`oi/1h/crypto` 从 2021 年起，`fundamentals/1d/crypto` 2021–2024 年。
+  - 2026 年：`kline/1d/crypto`，`kline/1h/crypto`、`funding/1h/binance`、`funding/1h/crypto` 10–12 月，`oi/1h/crypto` 1 月、10–11 月，`funding/1h/crypto` 1 月。
+  - 用到上面这些币或者动态池的加密回测要重跑。
+
 ## 2026-12-29
 
 - **美股 `BOLD` 改叫 `AATD`，历史接上了**（[#69](https://github.com/AlphaPilotHQ/apilot/issues/69)）：Boundless Bio 2026-12-22 做 30 合 1，同一天改名 Serapha Bio、代码换成 `AATD`，历史断成了两截。现在都在 `AATD` 下，日线从 2024-03-28 开始，不再有 `BOLD`。

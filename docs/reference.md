@@ -56,6 +56,8 @@ The [file index](https://data.alphapilot.tech/index.json) lists paths and partit
 
 **US tickers.** A company's history is generally filed under its latest ticker. `META` starts in 2016, when it still traded as `FB`; `FB` is now a different security. When a ticker has been reused, the earlier company's ticker carries the year and month it last traded, e.g. `RDUS-202208`. A few companies' histories are split across several tickers; see [known issues](../DATA_KNOWN_ISSUES.zh-CN.md) (in Chinese).
 
+**Crypto perpetuals.** When a delisted contract's symbol is listed again, the old contract also carries the year and month it last traded, e.g. `LIT-202501`; `LIT` holds only the new contract's history.
+
 **Time.** For indices, Treasury yields, fundamentals and other supplemental series, `datetime` marks when a row becomes usable. The observation date is in `trade_date` or `end_date`. In the raw US financials table (`financials/us`), filter by filing time (`available`), not just the reporting period end (`end`).
 
 **A-share financials.** In the raw table (`financials/cn`), income statement and cash flow figures are year-to-date, not single-quarter: revenue in a Q3 report covers January through September. For a single quarter, subtract the previous period of the same year.
