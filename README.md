@@ -100,15 +100,15 @@ breakout = "close / delay(max(high, 20), 1) - 1"
 )
 ```
 
-[![Breakout Rank IC, quantile returns and long-short NAV after costs](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/factor/zjw8jw6f7m?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
+[![Breakout Rank IC, quantile returns and long-short NAV after costs](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/breakout.png)](https://www.alphapilot.tech/factor/2mrxsc3iqg?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
-[View the full factor report ↗](https://www.alphapilot.tech/factor/zjw8jw6f7m?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
+[View the full factor report ↗](https://www.alphapilot.tech/factor/2mrxsc3iqg?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
 ### 2. Combine 11 factors with LightGBM
 
 Trading volume can rise because there are more trades or because each trade is larger. Divide total dollar volume over the past 7 days by the number of trades. Combine this average trade size with breakout, taker buying, changes in open interest, funding rates and other signals.
 
-Use the last 20% of dates for validation and early stopping. The model achieved a mean validation Rank IC of **0.088**. Freeze the model and wait until the final 7-day return is known before starting the backtest.
+Use the last 20% of dates for validation and early stopping. The model achieved a mean validation Rank IC of **0.084**. Freeze the model and wait until the final 7-day return is known before starting the backtest.
 
 ```python
 trained = train_model(
@@ -116,9 +116,9 @@ trained = train_model(
 )
 ```
 
-[![LightGBM training window, importance of all 11 features and validation Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/factor/k6aqr41pzy?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
+[![LightGBM training window, importance of all 11 features and validation Rank IC](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/lightgbm.png)](https://www.alphapilot.tech/factor/y2ppy0s06k?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
-[View the full model training report ↗](https://www.alphapilot.tech/factor/k6aqr41pzy?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
+[View the full model training report ↗](https://www.alphapilot.tech/factor/y2ppy0s06k?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
 ### 3. Backtest the portfolio
 
@@ -131,11 +131,11 @@ models = {"m_crypto": model}
 
 Each side targets 100% of equity (2× gross exposure). Weight each side by inverse volatility, flooring daily volatility at 2% for sizing.
 
-From January 8, 2025 through November 30, 2026, the Monday portfolio returned **45.41%** with a **23.71%** maximum drawdown, including funding and 3 bps per trade.
+From January 8, 2025 through November 30, 2026, the Monday portfolio returned **117.42%** with an **18.51%** maximum drawdown, including funding and 3 bps per trade. The rebalance day matters a lot: across the seven weekdays, returns ran from **−4%** (Wednesday) to **+201%** (Sunday), with a median of +108%.
 
-[![Monday backtest with returns, exposure, monthly returns and trades](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/backtest/3op0lcny74?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
+[![Monday backtest with returns, exposure, monthly returns and trades](https://raw.githubusercontent.com/AlphaPilotHQ/apilot/main/.github/assets/portfolio.png)](https://www.alphapilot.tech/backtest/h6er8cykmf?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
-[View the full backtest report ↗](https://www.alphapilot.tech/backtest/3op0lcny74?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
+[View the full backtest report ↗](https://www.alphapilot.tech/backtest/h6er8cykmf?utm_source=github&utm_medium=referral&utm_campaign=apilot&utm_content=readme_en)
 
 ## Trade live from your own account
 
@@ -174,7 +174,7 @@ ap.trade(Momentum, "BTC-USD-PERP,ETH-USD-PERP,SOL-USD-PERP", "1d", key)
 
 ## More examples
 
-- **[Turtle trading on crypto](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)) — The 1983 rules from 2020 to 2026 on Bitcoin alone (+179%) versus the 50 most traded coins (+543%).
+- **[Turtle trading on crypto](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)) — The 1983 rules from 2020 to 2026 on Bitcoin alone (+179%) versus the 50 most traded coins (+552%).
 - **[China consumer & tech rotation](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/consumer_tech.ipynb)) — From 2016 to 2026, 18× on 20 hindsight-picked leaders versus 1.7× on the daily CSI 300 constituents.
 
 ## Research
