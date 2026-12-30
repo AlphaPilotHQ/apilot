@@ -1,6 +1,6 @@
 # 美股数据里的错误
 
-每一类怎么查、收录标准见[总览](../../SOURCE_ERRORS.zh-CN.md)。除了「Nasdaq 给的市值」一节，数都取自 SEC 的结构化数据（XBRL、Form 4），也就是程序会读到的值；网页版报告上怎么印的没有核对。
+每一类怎么查、收录标准见[总览](../../SOURCE_ERRORS.zh-CN.md)。SEC 结构化数据包括 XBRL 和 Form 4。下文注明「报告原文」的案例核对了对应申报的网页版。
 
 ## 股数的单位
 
@@ -14,7 +14,16 @@
 | Amtech Systems ASYS | [10-Q 2025-05-12](https://www.sec.gov/Archives/edgar/data/720500/0000950170-25-069135-index.htm) | 半年加权平均股数 14,284 | 1,428.4 万股，[下一年报的是](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000720500/us-gaap/WeightedAverageNumberOfSharesOutstandingBasic.json>) 14,284,000 |
 | Amtech Systems ASYS | [10-Q 2011-08-09](https://www.sec.gov/Archives/edgar/data/720500/0000720500-11-000003-index.htm)、[10-Q 2012-02-09](https://www.sec.gov/Archives/edgar/data/720500/0000720500-12-000007-index.htm) | 封面流通股数 9,579,561,000、9,478,757,000 | 958 万、948 万股，多乘了一千；[前后几份](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000720500/dei/EntityCommonStockSharesOutstanding.json>)是 9,431,393、9,479,007 |
 | Stratus Properties STRS | [10-Q 2011-08-15](https://www.sec.gov/Archives/edgar/data/885508/0000885508-11-000006-index.htm)、[10-Q 2011-11-14](https://www.sec.gov/Archives/edgar/data/885508/0000885508-11-000010-index.htm) | 封面流通股数 7,494,086,000、7,446,586,000 | 749 万、745 万股，多乘了一千；[下一份](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000885508/dei/EntityCommonStockSharesOutstanding.json>)是 8,093,167 |
-| Regency Centers REG | [10-Q 2011-05-12](https://www.sec.gov/Archives/edgar/data/910606/0000910606-11-000006-index.htm) | 封面流通股数 81,867,549,000 | 8,187 万股，多乘了一千；[上一份](<https://data.sec.gov/api/xbrl/companyconcept/CIK0000910606/dei/EntityCommonStockSharesOutstanding.json>)是 81,888,361 |
+
+## 结构化数据和报告原文不一致
+
+下表每行对照同一份申报的机器标签和报告原文。金额或股数看起来相差千倍时，先确认单位、日期和股份类别。
+
+| 公司 | SEC 结构化数据 | 报告原文 |
+|---|---|---|
+| Regency Centers REG | 2011-05-04 的股数为 81,867,549,000 股 | [一季报封面](https://www.sec.gov/Archives/edgar/data/910606/000091060611000006/reg10-q033111.htm)列明 2011-05-05 有 89,897,365 股有投票权的普通股。仅除以 1,000 仍会少算 8,029,816 股。 |
+| Pizza Inn（现 RAVE） | 2012-05-03 的股数为 8,010,919 股 | [季报封面](https://www.sec.gov/Archives/edgar/data/718332/000101054912000504/pizza10q032512.htm)同日为 8,020,919 股，相差 10,000 股。 |
+| Great Southern Bancorp GSBC | 2020-09-30 的总资产为 5,443,010 美元 | [三季报资产负债表](https://www.sec.gov/Archives/edgar/data/854560/000092708920000515/gsbc-20200930.htm)以千美元列报，总资产为 5,443,010,000 美元，等于总负债 4,818,367,000 美元加股东权益 624,643,000 美元。 |
 
 ## Form 4：价格栏填了总额
 

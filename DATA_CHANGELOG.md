@@ -6,6 +6,16 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 ## 2026-12-30
 
+- **股票历史数据已更新**。用到下列股票或字段的选股、因子和回测需要重跑。原始日线、小时线和成交量不变。
+  - **美股基金分配和更名前分红**（[#101](https://github.com/AlphaPilotHQ/apilot/issues/101)、[#17](https://github.com/AlphaPilotHQ/apilot/issues/17)）。补了 503 组基金资本利得分配，同日现金分红已经包含的部分不重复计入。再补 151 组改名前的分红，两个问题合计补了 658 行。近一年股息率包含一次性分配，不能据此推算经常性股息。
+  - **标普 500 成分、公司行动、业绩日**（[#102](https://github.com/AlphaPilotHQ/apilot/issues/102)、[#62](https://github.com/AlphaPilotHQ/apilot/issues/62)、[#20](https://github.com/AlphaPilotHQ/apilot/issues/20)）。OKTA 换入、KVUE 换出按 2026-11-04 开盘生效，消除提前 3 个交易日换股的问题。JAGX 的 2018-06-01 合股由 5 合 1 改为 15 合 1，另补 18 次公司行动、5 个业绩公告日。只有 WMB 补入了同口径的每股收益和预期。
+  - **美股内部人交易**（[#106](https://github.com/AlphaPilotHQ/apilot/issues/106)）。补 512 个申报主体的 23,819 份申报、44,195 行来源记录，重算披露后的 90 天买卖金额。
+  - **美股财报**（[#107](https://github.com/AlphaPilotHQ/apilot/issues/107)）。按原件修正财报金额和股数的单位、税费符号、归母利润以及部分封面股数的统计日。保留原受理时间，去掉更正后重复的比较期版本。例如 REG 在 2017-05-11 可见的股数从 81,453,017 股改为 170,077,581 股。
+  - **A 股财报和分红**（[#103](https://github.com/AlphaPilotHQ/apilot/issues/103)、[#104](https://github.com/AlphaPilotHQ/apilot/issues/104)、[#99](https://github.com/AlphaPilotHQ/apilot/issues/99)、[#28](https://github.com/AlphaPilotHQ/apilot/issues/28)）。修正把三季度单季记成累计的错误，去掉 83 条从下一行误读的资本开支，补录漏读科目。工行 2024-11-01 可见的近一年归母净利润由 1,935.26 亿元改为 3,643.45 亿元。航天晨光 2015 年和美达股份 2021 年分别补每股 0.07 元、0.02 元现金分红。
+  - **手动下载的用户**请按需更新以下文件和 `index.json`。使用 `apilot` 默认数据源的用户下次读取时会检查文件是否已更新。
+    - 美股更新 `index_members/us`、`dividends/us`、`splits/us`、`earnings/us`、`metrics_ttm/us`，以及 `insider/us` 2016–2026 年、`financials/us` 2010–2026 年、`fundamentals/1d/us` 和 `events/1d/us` 2015–2026 年。
+    - A 股更新 `dividends/cn`、`metrics_ttm/cn`，以及 `financials/cn` 和 `fundamentals/1d/cn` 2014–2026 年。
+
 - **加密永续下架后又重新上市的，新旧合约分开了**（[#89](https://github.com/AlphaPilotHQ/apilot/issues/89)）：Binance 会把下架合约的代码再给新合约用，有的还换了项目：`LIT` 原来是 Litentry，现在是 Lighter；`PUMP` 原来是 PumpBTC，现在是 Pump.fun。两段历史原来接在一个代码下，持仓会从旧合约的最后价跳到新合约的开盘价，成交额、动量的回看窗口也混进了旧合约。例如旧 `LIT` 停在 0.592，原来接着的下一根从 3.734 开始，回测里算成涨了 531%。
   - 旧合约改名成代码加最后交易的年月，记为已退市，共 12 个：`AERGO-202503`、`AIA-202512`、`BNX-202302`、`CTK-202404`、`CVC-202211`、`CVX-202405`、`FTT-202211`、`ICP-202206`、`LIT-202501`、`PUMP-202506`、`SLP-202405`、`TLM-202206`。原来的代码只剩新合约。小时线、日线、资金费和持仓量一起改，协议手续费里改了 `CVX`、`SLP`。
   - 现货 `spot/1h/crypto` 按永续的末根分开，之后的现货仍在原来的代码下；换了项目的 `LIT`、换了面额的 `BNX`，旧现货全部归旧代码。
