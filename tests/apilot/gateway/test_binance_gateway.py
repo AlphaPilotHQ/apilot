@@ -1,5 +1,5 @@
-"""Binance gateway：挂牌筛选、签名、统一账户的账户接口、IOC 下单与回执、按 client id
-核实、错误分类。"""
+"""Binance gateway：挂牌筛选、签名、两种账户的账户接口、下单与回执、按 client id 核实、
+错误分类。"""
 
 import json
 import time
@@ -18,6 +18,7 @@ from apilot.gateway.errors import (
 from apilot.models import OrderRequest
 
 KEY = BinanceKey("api-key", "api-secret")
+LEAD = BinanceKey("lead-key", "lead-secret", lead=True)
 BTC = "BTC-USDT-PERP"
 PEPE = "1000PEPE-USDT-PERP"
 MID = Decimal("49341.35")
@@ -336,6 +337,55 @@ def test_positions_are_signed_and_balance_total_is_the_account_equity():
     ]
 
 
+def test_lead_project_goes_through_its_own_api_and_trades_at_market():
+    """带单 key 调统一账户的接口是 -2015，两套不能串；权限认的也是另一个勾。单要是市价单：
+    限价单没有全部成交，跟单者就不跟。"""
+    position = {
+        "symbol": "BTCUSDT",
+        "positionSide": "BOTH",
+        "positionAmt": "0.012",
+        "entryPrice": "49341.4",
+    }
+    gateway = _gateway(
+        _response(200, {"data": {"isLeadTrader": True}}),
+        _response(200, {"enableFutures": True, "enablePortfolioMarginTrading": False}),
+        _response(200, {"dualSidePosition": True}),
+        _response(200, {"code": 200, "msg": "success"}),
+        _response(200, {"leverage": 5}),
+        _response(200, ACCEPTED),
+        _response(200, _receipt("FILLED", "0.012", "49341.40")),
+        _response(200, [position]),
+        _response(200, {"totalMarginBalance": "500.5", "availableBalance": "380.25"}),
+    )
+
+    assert gateway.leads(LEAD)
+    assert gateway.can_trade(LEAD)
+    gateway.prepare(LEAD)
+    gateway.update_leverage(LEAD, BTC)
+    order = gateway.create_order(LEAD, _order(Side.BUY, "0.0127"), MID)
+    positions, balance = gateway.holdings(LEAD)
+
+    assert (order.status, order.filled) == (Status.ALLTRADED, Decimal("0.012"))
+    assert positions[BTC].quantity == Decimal("0.012")
+    assert (balance.total, balance.available) == (Decimal("500.5"), Decimal("380.25"))
+    calls = gateway.session.calls
+    assert [(method, path) for method, path, _, _ in calls] == [
+        ("GET", "/sapi/v1/copyTrading/futures/userStatus"),
+        ("GET", "/sapi/v1/account/apiRestrictions"),
+        ("GET", "/fapi/v1/accountConfig"),
+        ("POST", "/fapi/v1/positionSide/dual"),
+        ("POST", "/fapi/v1/leverage"),
+        ("POST", "/fapi/v1/order"),
+        ("GET", "/fapi/v1/order"),
+        ("GET", "/fapi/v3/positionRisk"),
+        ("GET", "/fapi/v3/account"),
+    ]
+    sent = calls[5][2]
+    assert (sent["type"], sent["quantity"]) == ("MARKET", "0.012")
+    # 市价单带这两个参数会被拒（-1106）
+    assert not {"price", "timeInForce"} & set(sent)
+
+
 @pytest.mark.parametrize(
     "row",
     [
@@ -405,6 +455,30 @@ def test_buy_is_an_ioc_limit_at_the_protect_price_on_the_tick_and_lot_grid():
         Decimal("49341.40"),
         "8389765",
     )
+
+
+def test_a_large_lead_rebalance_stays_under_twenty_orders_per_ten_seconds(monkeypatch):
+    """三十几个币的策略一次并行发出去，第 21 张起会被拒，仓位就偏离目标。统一账户没有这个
+    限制，不能跟着变慢；另一个带单项目的单也不占这边的名额。"""
+    waits = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    monkeypatch.setattr(time, "monotonic", lambda: 1000.0)
+    filled = [
+        _response(200, ACCEPTED),
+        _response(200, _receipt("FILLED", "0.012", "49341.40")),
+    ]
+    gateway = _gateway(*filled * 38)
+
+    for _ in range(36):
+        gateway.create_order(LEAD, _order(Side.BUY, "0.012"), MID)
+    other = BinanceKey("other-lead", "lead-secret", lead=True)
+    gateway.create_order(other, _order(Side.BUY, "0.012"), MID)
+    gateway.create_order(KEY, _order(Side.BUY, "0.012"), MID)
+
+    *lead, other_wait = waits
+    assert len(lead) == 36
+    assert all(lead[i + 20] - lead[i] >= 10 for i in range(16))
+    assert other_wait == 0
 
 
 def test_exit_slippage_wider_than_the_price_band_is_narrowed():

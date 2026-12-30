@@ -1,8 +1,8 @@
 """Binance USDⓈ-M 合约 REST gateway：USDT 本位的加密永续，单向持仓、全仓。
 
-账户的读和写都要 API key 签名：查询、下单、改杠杆传同一个 ``BinanceKey``。账户只支持统一
-账户（Portfolio Margin，``papi``）；经典账户的合约钱包是另一套接口（``fapi``），这里
-不走，账户是哪一种用 ``unified`` 问。接口与字段照官方文档和官方连接器
+账户的读和写都要 API key 签名：查询、下单、改杠杆传同一个 ``BinanceKey``。支持两种账户，
+各走一套账户接口：统一账户（Portfolio Margin，``papi``）和合约带单项目（``fapi``，Binance
+用户能跟单）。普通的经典账户不支持。接口与字段照官方文档和官方连接器
 （binance/binance-connector-python）。Binance 的 coin 带倍数前缀（``1000PEPE``），和别家
 的币怎么对应见 ``bars.binance_coin``，这里照抄挂牌表。
 """
@@ -39,11 +39,10 @@ from apilot.gateway.errors import (
 
 #: 行情与挂牌表
 _MARKET_URL = "https://fapi.binance.com"
-#: 统一账户的账户接口
-_ACCOUNT_URL = "https://papi.binance.com/papi/v1"
 _ACCOUNT_INFO_URL = "https://api.binance.com/sapi/v1/account/info"
 _SPOT_ACCOUNT_URL = "https://api.binance.com/api/v3/account"
 _RESTRICTIONS_URL = "https://api.binance.com/sapi/v1/account/apiRestrictions"
+_LEAD_STATUS_URL = "https://api.binance.com/sapi/v1/copyTrading/futures/userStatus"
 _TIMEOUT_S = 10
 # 查询遇到瞬态故障原样重发的次数与间隔；下单不重发
 _RETRIES = 3
@@ -51,6 +50,8 @@ _RETRY_DELAY_S = 2
 #: 签名请求晚这么久才到交易所就作废。比请求超时短：等到超时的单要么已经处理、要么已经
 #: 作废，按 client id 核实的结论才可靠
 _RECV_WINDOW_MS = 5000
+#: 带单项目每 10 秒最多收 20 单，超了会被拒：同一把 key 的两张单至少隔这么久，留一点余量
+_LEAD_ORDER_GAP_S = 0.55
 # 挂牌表进程内共用一份，过期重拉：新上的币最晚这么久之后可交易
 _LISTINGS_TTL_S = 3600
 USDT = "USDT"
@@ -77,10 +78,50 @@ class BinanceRejectedError(ExchangeError):
 
 @dataclass(frozen=True, slots=True)
 class BinanceKey:
-    """一个 API key：要开统一账户交易权限、绑定调用方的出口 IP，不要提现权限。"""
+    """一个 API key：要开交易权限、绑定调用方的出口 IP，不要提现权限。"""
 
     api_key: str
     api_secret: str = field(repr=False)
+    #: 合约带单项目的 key；不是就按统一账户用
+    lead: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _Api:
+    """一种账户的账户接口。两种账户的参数和应答字段相同，不同的只有这里列的。"""
+
+    #: key 的权限（``apiRestrictions``）里管下单的那一项
+    permission: str
+    #: 持仓模式、杠杆和订单接口的前缀，后面的路径两种账户相同
+    trade: str
+    positions: str
+    account: str
+    #: ``account`` 应答里的净值与可用余额
+    equity: str
+    available: str
+
+
+_UNIFIED = _Api(
+    permission="enablePortfolioMarginTrading",
+    trade="https://papi.binance.com/papi/v1/um",
+    positions="https://papi.binance.com/papi/v1/um/positionRisk",
+    account="https://papi.binance.com/papi/v1/account",
+    # accountEquity 是打过抵押折扣的，净值取没打折的
+    equity="actualEquity",
+    available="totalAvailableBalance",
+)
+_LEAD = _Api(
+    permission="enableFutures",
+    trade="https://fapi.binance.com/fapi/v1",
+    positions="https://fapi.binance.com/fapi/v3/positionRisk",
+    account="https://fapi.binance.com/fapi/v3/account",
+    equity="totalMarginBalance",
+    available="availableBalance",
+)
+
+
+def _api(key: BinanceKey) -> _Api:
+    return _LEAD if key.lead else _UNIFIED
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +176,9 @@ class Binance:
         self._listings: dict[str, _Listing] = {}
         self._listings_loaded_at = float("-inf")
         self._listings_lock = threading.Lock()
+        #: 带单 key → 下一张单最早能发的时刻
+        self._lead_slots: dict[str, float] = {}
+        self._lead_slots_lock = threading.Lock()
 
     # --- HTTP ---
 
@@ -250,12 +294,16 @@ class Binance:
         return str(self._get(_SPOT_ACCOUNT_URL, key, omitZeroBalances="true")["uid"])
 
     def unified(self, key: BinanceKey) -> bool:
-        """这把 key 的账户是不是统一账户。经典账户的 key 读不了下面的账户接口，也下不了单。"""
+        """这把 key 的账户是不是统一账户。"""
         return self._get(_ACCOUNT_INFO_URL, key)["isPortfolioMarginRetailEnabled"]
 
+    def leads(self, key: BinanceKey) -> bool:
+        """这把 key 是不是合约带单项目的。带单员自己主账户的 key 答否。"""
+        return self._get(_LEAD_STATUS_URL, key)["data"]["isLeadTrader"]
+
     def can_trade(self, key: BinanceKey) -> bool:
-        """这把 key 开没开统一账户交易权限。新建的 key 只有读取权限，查询都通，到下单才被拒。"""
-        return self._get(_RESTRICTIONS_URL, key)["enablePortfolioMarginTrading"]
+        """这把 key 开没开交易权限。新建的 key 只有读取权限，查询都通，到下单才被拒。"""
+        return self._get(_RESTRICTIONS_URL, key)[_api(key).permission]
 
     def positions(self, key: BinanceKey) -> dict[str, models.PositionData]:
         """全部非零持仓。
@@ -269,7 +317,7 @@ class Binance:
             for instrument_id, listing in self._load_listings().items()
         }
         out: dict[str, models.PositionData] = {}
-        for row in self._get(f"{_ACCOUNT_URL}/um/positionRisk", key):
+        for row in self._get(_api(key).positions, key):
             quantity = Decimal(row["positionAmt"])
             if quantity == 0:
                 continue
@@ -287,15 +335,15 @@ class Binance:
         return out
 
     def balance(self, key: BinanceKey) -> models.BalanceData:
-        """账户净值，已含未实现盈亏：统一账户里全部资产（杠杆钱包和合约钱包）折成美元的
-        市值。"""
-        account = self._get(f"{_ACCOUNT_URL}/account", key)
-        # accountEquity 是打过抵押折扣的，净值取没打折的
-        total = Decimal(account["actualEquity"])
+        """账户净值，已含未实现盈亏：统一账户是里面全部资产（杠杆钱包和合约钱包）折成美元的
+        市值，带单项目是项目自己的保证金余额，不含跟单者的钱。"""
+        api = _api(key)
+        account = self._get(api.account, key)
+        total = Decimal(account[api.equity])
         return models.BalanceData(
             token=USDT,
             total=total,
-            hold=total - Decimal(account["totalAvailableBalance"]),
+            hold=total - Decimal(account[api.available]),
         )
 
     def holdings(
@@ -329,24 +377,25 @@ class Binance:
         Raises:
             BinanceRejectedError: 账户有挂单或持仓，持仓模式改不了。
         """
-        if self._get(f"{_ACCOUNT_URL}/um/accountConfig", key)["dualSidePosition"]:
+        trade = _api(key).trade
+        if self._get(f"{trade}/accountConfig", key)["dualSidePosition"]:
             self._send(
                 "POST",
-                f"{_ACCOUNT_URL}/um/positionSide/dual",
+                f"{trade}/positionSide/dual",
                 {"dualSidePosition": "false"},
                 key,
             )
 
     def update_leverage(self, key: BinanceKey, instrument_id: str) -> None:
         """把一个合约的杠杆设成 ``universe`` 给的（杠杆是账户在这个合约上的状态，不是订单
-        参数）；统一账户只有全仓，保证金模式不用设。
+        参数）。保证金模式不用设：统一账户只有全仓，带单项目默认全仓。
 
         Raises:
             BinanceRejectedError: 这个合约不许开这么高的杠杆。
         """
         self._send(
             "POST",
-            f"{_ACCOUNT_URL}/um/leverage",
+            f"{_api(key).trade}/leverage",
             {
                 "symbol": self._listing(instrument_id).symbol,
                 "leverage": MAX_LEVERAGE,
@@ -359,8 +408,11 @@ class Binance:
     def create_order(
         self, key: BinanceKey, request: models.OrderRequest, mid: Decimal | None
     ) -> models.OrderData:
-        """下 IOC 限价单，盘口不留挂单。发出前的失败抛 ``OrderNotSentError``（肯定没成交）；
-        交易所拒绝返回 ``REJECTED`` 回执；结果不明的原样上抛，是否成交要按 client id 再查。
+        """下单，盘口不留挂单：统一账户用带保护价的 IOC 限价单，带单项目用市价单。发出前的
+        失败抛 ``OrderNotSentError``（肯定没成交）；交易所拒绝返回 ``REJECTED`` 回执；结果
+        不明的原样上抛，是否成交要按 client id 再查。
+
+        带单员的市价单立即触发跟单，限价单要全部成交才触发：部分成交的 IOC 单，跟单者跟不上。
 
         下单的应答不带成交均价（2026-06 起），回执是下单后再查一次单得到的；这次查单失败
         也算结果不明。
@@ -374,31 +426,35 @@ class Binance:
             raise OrderNotSentError(
                 f"{self.venue} no mid price for {request.instrument_id}"
             )
-        # 限价偏离标记价超过 PERCENT_PRICE 会被拒（BTC 只许 3%，清仓想放到 5%）；手里是
-        # 中间价不是标记价，只用这个范围的一半
-        slippage = min(request.slippage, listing.price_band / 2)
         is_buy = request.side is Side.BUY
-        price = mid * (1 + slippage if is_buy else 1 - slippage)
-        # 买价向下、卖价向上取到价格步长：取整只收紧保护价，不放宽
-        price = (price / listing.tick_size).to_integral_value(
-            ROUND_FLOOR if is_buy else ROUND_CEILING
-        ) * listing.tick_size
+        if key.lead:
+            kind = {"type": "MARKET"}
+        else:
+            # 限价偏离标记价超过 PERCENT_PRICE 会被拒（BTC 只许 3%，清仓想放到 5%）；手里是
+            # 中间价不是标记价，只用这个范围的一半
+            slippage = min(request.slippage, listing.price_band / 2)
+            price = mid * (1 + slippage if is_buy else 1 - slippage)
+            # 买价向下、卖价向上取到价格步长：取整只收紧保护价，不放宽
+            price = (price / listing.tick_size).to_integral_value(
+                ROUND_FLOOR if is_buy else ROUND_CEILING
+            ) * listing.tick_size
+            kind = {"type": "LIMIT", "timeInForce": "IOC", "price": _strip(price)}
         quantity = request.quantity // listing.quantity_step * listing.quantity_step
         if quantity == 0:
             raise OrderNotSentError(
                 f"{self.venue} order size rounds to 0 at step {listing.quantity_step}"
             )
+        if key.lead:
+            self._wait_lead_slot(key)
         try:
             self._send(
                 "POST",
-                f"{_ACCOUNT_URL}/um/order",
+                f"{_api(key).trade}/order",
                 {
                     "symbol": listing.symbol,
                     "side": "BUY" if is_buy else "SELL",
-                    "type": "LIMIT",
-                    "timeInForce": "IOC",
+                    **kind,
                     "quantity": _strip(quantity),
-                    "price": _strip(price),
                     "reduceOnly": "true" if request.reduce_only else "false",
                     "newClientOrderId": _client_id(request.client_order_id),
                     # 等撮合出终态再返回，紧接着的查单读到的就是终态
@@ -422,6 +478,14 @@ class Binance:
                 "but cannot be queried yet"
             )
         return order
+
+    def _wait_lead_slot(self, key: BinanceKey) -> None:
+        """排到这把带单 key 的下一个发单时刻再返回；一批单是并行发的，各等各的。"""
+        with self._lead_slots_lock:
+            now = time.monotonic()
+            slot = max(now, self._lead_slots.get(key.api_key, now))
+            self._lead_slots[key.api_key] = slot + _LEAD_ORDER_GAP_S
+        time.sleep(slot - now)
 
     def _order(self, row: dict) -> models.OrderData:
         """查单的应答 → OrderData。
@@ -454,7 +518,7 @@ class Binance:
         """
         try:
             order = self._get(
-                f"{_ACCOUNT_URL}/um/order",
+                f"{_api(key).trade}/order",
                 key,
                 symbol=self._listing(instrument_id).symbol,
                 origClientOrderId=_client_id(client_order_id),
