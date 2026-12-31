@@ -175,6 +175,7 @@ ap.trade(Momentum, "BTC-USD-PERP,ETH-USD-PERP,SOL-USD-PERP", "1d", key)
 
 ## 更多示例
 
+- **[美股高管连续增持策略](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.zh-CN.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.zh-CN.ipynb)）从 Form 4 申报中筛选多人连续买入和机会型买家，比较等权持股与单股上限 20%、剩余买 SPY 的表现。
 - **[加密货币海龟交易](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)）：经典 1983 规则在 2020–2026 年单做比特币（+179%）与做成交额前 50 币（+552%）的对比。
 
 ## 研究

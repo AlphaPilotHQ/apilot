@@ -174,6 +174,7 @@ ap.trade(Momentum, "BTC-USD-PERP,ETH-USD-PERP,SOL-USD-PERP", "1d", key)
 
 ## More examples
 
+- **[US insider purchases with a 20% position cap](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.ipynb)) — Build daily signals from Form 4 filings, filter for non-routine buyers and compare equal weighting with a 20% cap per stock and the balance in SPY.
 - **[Turtle trading on crypto](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)) — The 1983 rules from 2020 to 2026 on Bitcoin alone (+179%) versus the 50 most traded coins (+552%).
 
 ## Research
