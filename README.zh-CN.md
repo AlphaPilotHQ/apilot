@@ -175,7 +175,13 @@ ap.trade(Momentum, "BTC-USD-PERP,ETH-USD-PERP,SOL-USD-PERP", "1d", key)
 
 ## 更多示例
 
-- **[美股高管连续增持策略](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.zh-CN.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.zh-CN.ipynb)）从 Form 4 申报中筛选多人连续买入和机会型买家，比较等权持股与单股上限 20%、剩余买 SPY 的表现。
+- **[美股高管连续增持策略](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.zh-CN.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.zh-CN.ipynb)）筛选 Form 4 中多人连续买入且至少一人为机会型买家的股票。单股上限 20%，剩余资金买入 SPY。回测区间为 2018-01-03 至 2026-12-18，含分红，单边交易成本万三。
+
+  | 组合 | 年化收益 | 最大回撤 | 夏普比率 |
+  | --- | ---: | ---: | ---: |
+  | 高管增持策略 | **40.09%** | -47.34% | **1.13** |
+  | 持有 SPY（基准） | 13.21% | -32.05% | 0.77 |
+
 - **[加密货币海龟交易](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/turtle.ipynb)）：经典 1983 规则在 2020–2026 年单做比特币（+179%）与做成交额前 50 币（+552%）的对比。
 
 ## 研究
