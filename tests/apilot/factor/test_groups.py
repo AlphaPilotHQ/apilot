@@ -89,30 +89,29 @@ def test_group_values_do_not_depend_on_coin_units(group: str) -> None:
         )
 
 
-@pytest.mark.parametrize("missing", [None, np.nan, np.inf, -np.inf])
 @pytest.mark.parametrize("group", GROUPS)
-def test_factors_stay_missing_without_their_data(
-    group: str, missing: float | None
-) -> None:
+def test_factors_stay_missing_without_their_data(group: str) -> None:
     """vwap 还没有来源、整列为空：引用它的因子也必须整列为空，不能退化成常数或只剩
-    半个公式，否则数据接上后同名因子的含义会突然改变。"""
-    factors = GROUPS[group](Interval.DAILY)
-    bars = _bars(Interval.DAILY).with_columns(vwap=pl.lit(missing, pl.Float64))
+    半个公式，否则数据接上后同名因子的含义会突然改变。四种缺失值各放在一个标的上。"""
+    factors = {
+        name: expression
+        for name, expression in GROUPS[group](Interval.DAILY).items()
+        if "vwap" in referenced_names(expression)
+    }
+    missing = {"I0": None, "I1": np.nan, "I2": np.inf, "I3": -np.inf, "I4": None}
+    bars = _bars(Interval.DAILY).with_columns(
+        vwap=pl.col("instrument_id").replace_strict(missing, return_dtype=pl.Float64)
+    )
     values = calculate_expressions(bars, factors)
 
-    leaking = [
-        name
-        for name, expression in factors.items()
-        if "vwap" in referenced_names(expression) and values[name].is_not_null().any()
-    ]
-    assert leaking == []
+    assert [name for name in factors if values[name].is_not_null().any()] == []
 
 
-@pytest.mark.parametrize("interval", [Interval.DAILY, Interval.HOUR4, Interval.HOUR])
 @pytest.mark.parametrize("group", GROUPS)
-def test_group_values_fit_in_the_live_window(group: str, interval: Interval) -> None:
-    factors = GROUPS[group](interval)
-    bars = _bars(interval)
+def test_group_values_fit_in_the_live_window(group: str) -> None:
+    """只测 1h：Bali、Namtso 的公式不随周期变，Nara 在 1h 上窗口最长。"""
+    factors = GROUPS[group](Interval.HOUR)
+    bars = _bars(Interval.HOUR)
     full = _last_bar(bars, factors)
     live = _last_bar(bars.group_by("instrument_id").tail(LIVE_ROWS), factors)
 

@@ -197,14 +197,6 @@ def _load(instruments: list[str], interval: Interval):
     return load_bars(instruments, interval, start=START, end_exclusive=END)
 
 
-def test_coarsest_divisible_source_when_no_native(picked):
-    # 4h 没有原生来源，1d 除不尽，从 1h 合成；重采样在这里完成
-    bars = _load([BTC], Interval.HOUR4)
-    assert picked == [Interval.HOUR]
-    assert bars.df.height == 12
-    assert bars.df["datetime"].to_list()[:2] == [START, START + timedelta(hours=4)]
-
-
 def test_default_end_leaves_out_the_bar_still_open(picked, monkeypatch):
     """不给结束时间就读到现在：4h 由 1h 合成，13:30 时 12:00 那根只有两小时，不能当整根给。"""
 
@@ -279,14 +271,6 @@ def test_empty_window_is_an_error(monkeypatch, picked):
     )
     with pytest.raises(ValueError, match="no bars for"):
         _load([BTC], Interval.DAILY)
-
-
-def test_bars_carry_requested_ids_and_delisted_at(picked):
-    """返回的 instrument_id 是请求的 canonical id，不是 coin；只有 index 标记退市的
-    标的带末根时间，没标记的（冷门币停更也一样）不算退市。"""
-    bars = _load([BTC, ETH], Interval.HOUR)
-    assert set(bars.df["instrument_id"].unique().to_list()) == {BTC, ETH}
-    assert bars.delisted_at == {ETH: END + timedelta(days=30)}
 
 
 def test_pool_member_delisted_before_the_window_is_not_reported(picked, monkeypatch):

@@ -1,9 +1,11 @@
 """研究沙箱的回测产物：入库行的口径。"""
 
+import time
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
 import polars as pl
+import pytest
 from apilot.constant import Offset, Side
 from apilot.factor.research import _result_rows
 
@@ -19,6 +21,17 @@ class _T:
         self.profit = 1.25
 
 
+@pytest.fixture
+def shanghai(monkeypatch):
+    """测试进程固定跑在 UTC，按宿主时区解释的错要换个时区才露得出来。"""
+    monkeypatch.setenv("TZ", "Asia/Shanghai")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.usefixtures("shanghai")
 def test_result_rows_map_equity_and_trades_in_utc():
     daily = pl.DataFrame(
         {

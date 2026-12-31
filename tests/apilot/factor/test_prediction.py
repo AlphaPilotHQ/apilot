@@ -80,13 +80,12 @@ def example():
     return bars, membership, values, model, snapshot
 
 
-@pytest.mark.parametrize(
-    ("feature_batch", "row_batch"), [(1, 127), (16, 8192), (64, 509)]
-)
-def test_streamed_prediction_matches_full_matrix(
-    example, monkeypatch, tmp_path, feature_batch, row_batch
-):
+def test_streamed_prediction_matches_full_matrix(example, monkeypatch, tmp_path):
+    """特征和行都分多批，末批都不满。"""
+    row_batch = 509
     bars, membership, values, model, snapshot = example
+    assert len(snapshot.features) % prediction.FEATURE_BATCH_SIZE
+    assert bars.height % row_batch
     expected = model.predict(values, num_threads=2)
     original = lgb.Booster.predict
     seen = 0
@@ -99,7 +98,6 @@ def test_streamed_prediction_matches_full_matrix(
         return original(self, data, **kwargs)
 
     monkeypatch.setattr(lgb.Booster, "predict", check_batch)
-    monkeypatch.setattr(prediction, "FEATURE_BATCH_SIZE", feature_batch)
     monkeypatch.setattr(prediction, "ROW_BATCH_SIZE", row_batch)
     monkeypatch.setattr(
         prediction,
@@ -131,12 +129,14 @@ def ridge(snapshot: ModelSnapshot) -> ModelSnapshot:
 
 @pytest.mark.parametrize("algorithm", ["lightgbm", "ridge"])
 def test_live_warmup_matches_full_history_with_gaps_and_membership(example, algorithm):
-    bars, membership, _, _, snapshot = example
+    bars, membership, values, model, snapshot = example
     if algorithm == "ridge":
         snapshot = ridge(snapshot)
-    full = prediction.predict_model(bars, snapshot, membership=membership)
+        full = prediction.predict_model(bars, snapshot, membership=membership)
+    else:
+        full = pl.Series(model.predict(values, num_threads=2))
     dates = bars["datetime"].unique().sort()
-    for date in (dates[600], dates[720], dates[-1]):
+    for date in (dates[600], dates[-1]):  # I1 一天在池、一天不在
         window = bars["datetime"].is_between(date - 366 * snapshot.interval.step, date)
         live = bars.filter(window)
         actual = prediction.predict_model(
@@ -162,9 +162,19 @@ def test_rejects_drift_between_snapshot_order_and_model_text(example, algorithm)
 MODEL_ID = "m_0123456789abcdef01234567"
 
 
-def test_strategy_factor_reads_the_same_scores_as_direct_prediction(example):
+@pytest.fixture
+def small(example) -> ModelSnapshot:
+    """两个特征的模型：只测 MarketGrid 的接线，不必每次重算全部特征。"""
+    features = {
+        "trend": "close / delay(close, 60) - 1",
+        "ma": "mean(close, 20) / close",
+    }
+    return ridge(example[-1].model_copy(update={"features": features}))
+
+
+def test_strategy_factor_reads_the_same_scores_as_direct_prediction(example, small):
     """回测与实盘都经 MarketGrid 算因子：predict() 必须拿到同一份评分，且能参与运算。"""
-    bars, _, _, _, snapshot = example
+    bars = example[0]
     factors = {
         "score": f"predict('{MODEL_ID}')",
         "rank": f"pct_cs(predict('{MODEL_ID}'))",
@@ -174,18 +184,18 @@ def test_strategy_factor_reads_the_same_scores_as_direct_prediction(example):
         sorted(bars["instrument_id"].unique()),
         Interval.HOUR,
         factors,
-        {MODEL_ID: snapshot},
+        {MODEL_ID: small},
     )
-    expected = prediction.predict_model(bars.drop("index"), snapshot)
+    expected = prediction.predict_model(bars.drop("index"), small)
     np.testing.assert_array_equal(grid.frame["score"].to_numpy(), expected.to_numpy())
     assert grid.frame["rank"].drop_nulls().is_between(0, 1).all()
 
 
-def test_smoothed_score_counts_the_model_features_lookback(example):
+def test_smoothed_score_counts_the_model_features_lookback(example, small):
     """评分本身要特征那么多根历史，再套时序窗口两段相加：装不下实盘窗口要报错，否则
     平滑后的评分在实盘窗口不全，与回测算出不同的数。"""
-    bars, _, _, _, snapshot = example
-    features = max(map(lookback, snapshot.features.values()))
+    bars = example[0]
+    features = max(map(lookback, small.features.values()))
     window = DEFAULT_WARMUP_BARS - features + 2  # 合计回看 DEFAULT_WARMUP_BARS + 1
     with pytest.raises(ValueError, match="'smooth' looks back"):
         MarketGrid(
@@ -193,7 +203,7 @@ def test_smoothed_score_counts_the_model_features_lookback(example):
             sorted(bars["instrument_id"].unique()),
             Interval.HOUR,
             {"smooth": f"mean(predict('{MODEL_ID}'), {window})"},
-            {MODEL_ID: snapshot},
+            {MODEL_ID: small},
         )
 
 

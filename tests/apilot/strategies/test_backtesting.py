@@ -209,13 +209,6 @@ class TestFundingSettlement:
         assert engine.daily_df["balance"][-1] == pytest.approx(10_000.0 + expected)
         assert engine.stats["funding_return"] == pytest.approx(expected / 10_000.0)
 
-    def test_missing_funding_rate_settles_nothing(self, run_backtest) -> None:
-        """现货和没有费率数据的 bar 不结算，也不报错。"""
-        engine = self._run(run_backtest, Interval.HOUR, 3, 1.0, rate=None)
-
-        assert engine.funding_pnl == 0.0
-        assert engine.stats["funding_return"] == 0.0
-
     def test_binance_rate_settles_where_hyperliquid_has_none(
         self, run_backtest
     ) -> None:

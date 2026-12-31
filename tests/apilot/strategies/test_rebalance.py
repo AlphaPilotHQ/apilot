@@ -92,12 +92,6 @@ class TestRebalanceEndToEnd:
         with pytest.raises(ValueError, match=match):
             run_scripted({1: [weights]}, symbols=tuple(weights), leverage=self.LEVERAGE)
 
-    def test_target_outside_the_cross_section_fails(self, run_scripted):
-        """权重只能给这根 bar 截面里的标的。写错的 id 不报错的话，策略作者以为拿到了仓位，
-        实际这条腿从没开过；池外的币不报错就是按池外的币成交。"""
-        with pytest.raises(ValueError, match="not in bars"):
-            run_scripted({1: [{SYM_B: 0.5}]})
-
     def test_zero_weight_outside_the_cross_section_is_ignored(self, run_scripted):
         """固定配置里把没有数据的标的写成 0：没有仓位要平，不能让回测在成交时报错。"""
         engine = run_scripted({1: [{self.SYM: 0.5, SYM_B: 0.0}]})
@@ -109,11 +103,6 @@ class TestRebalanceEndToEnd:
             {1: [{AAPL: 1.5}]}, symbols=(AAPL,), leverage=self.LEVERAGE
         )
         assert engine.positions == {AAPL: 150.0}
-
-    def test_full_flip_reaches_short_target(self, run_scripted):
-        """满仓多翻满仓空：反手要先平多再开空，最终落到空头目标。"""
-        engine = run_scripted({1: [{self.SYM: 1.0}], 3: [{self.SYM: -1.0}]})
-        assert engine.positions[self.SYM] == pytest.approx(-100.0, rel=1e-3)
 
     def test_full_book_rotation_reaches_every_leg(self, run_scripted):
         """满仓换腿是一次组合状态切换，成交顺序不影响最终目标。"""

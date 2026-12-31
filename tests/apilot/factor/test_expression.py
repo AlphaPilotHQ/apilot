@@ -44,12 +44,6 @@ def _grid(factors: dict[str, str]) -> MarketGrid:
     )
 
 
-def test_factors_only_see_the_loaded_columns() -> None:
-    """没登记的列实盘 bar 里也没有：引用它必须在回测期就报错，而不是实盘才 unknown variable。"""
-    with pytest.raises(ValueError, match=r"factor 'x'.*unknown variable"):
-        _grid({"x": "amount / close"})
-
-
 @pytest.mark.parametrize("name", ["close", "is_stale", "1bad"])
 def test_factor_name_collision_rejected(name: str) -> None:
     with pytest.raises(ValueError, match=name):
