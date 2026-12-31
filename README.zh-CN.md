@@ -175,6 +175,7 @@ ap.trade(Momentum, "BTC-USD-PERP,ETH-USD-PERP,SOL-USD-PERP", "1d", key)
 
 ## 更多示例
 
+- **[风险平价与目标波动率（SPY + 黄金）](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/risk_parity.zh-CN.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/risk_parity.zh-CN.ipynb)）：2017–2026 十年对比 100% SPY（+275.1%，回撤 -33.8%）、60/40 股债（+119.9%，夏普 0.75）、SPY + GLD 风险平价 1.0×（+247.4%，回撤 -19.2%）与目标波动 15%（扣真实 3M 美债 + 1% 融资利息后 **+394.4%**，波动 17.5%，回撤 -29.4%）。
 - **[美股高管连续增持策略](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.zh-CN.ipynb)**（[Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.zh-CN.ipynb)）筛选 Form 4 中多人连续买入且至少一人为机会型买家的股票。单股上限 20%，剩余资金买入 SPY。回测区间为 2018-01-03 至 2026-12-18，含分红，单边交易成本万三。
 
   | 组合 | 年化收益 | 最大回撤 | 夏普比率 |
