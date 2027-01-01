@@ -6,8 +6,9 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 ## 2027-01-01
 
-- **删掉最新指标表 `metrics_ttm/us`、`metrics_ttm/cn`**。里面的市值、估值和比率都能由日线和基本面表直接算，不再另存一份。
-  - 怎么代替：用 `load_bars` 读 `fundamentals` 的列现算，历史上每一天都有。例如市值是 `close * fundamentals.shares_out`，市盈率再除以 `fundamentals.net_income_ttm`，市净率除以 `fundamentals.stockholders_equity`。股息率是近一年每股分红除以收盘价，美股的分红取 `events.dividend_ttm`，A 股把 `cash_dividend` 按近 365 天加起来。
+- **删掉最新指标表 `metrics_ttm/us`、`metrics_ttm/cn`，新增 A 股事件表 `events/1d/cn`**。市值、估值和比率都能由别的表一行算出，不再另存一份。
+  - **`events/1d/cn`**：只有 `dividend_ttm`，近一年每股分红合计，口径同 `events/1d/us`：一笔分红在下一年同期那笔除息时换掉。分红从 2015 年采起，2015 年的合计不满一年，偏小。
+  - **怎么代替 `metrics_ttm`**：用 `load_bars` 现算，历史上每一天都有。市值是 `close * fundamentals.shares_out`，市盈率再除以 `fundamentals.net_income_ttm`，市净率除以 `fundamentals.stockholders_equity`，股息率是 `events.dividend_ttm / close`，两个市场一样。
   - 其他表不变，回测和因子检验不用重跑。
 
 - **美股内部人交易改了时间和金额的记法**（[#95](https://github.com/AlphaPilotHQ/apilot/issues/95)、[#117](https://github.com/AlphaPilotHQ/apilot/issues/117)）。用到这两张表的因子和回测要改写、重跑。
