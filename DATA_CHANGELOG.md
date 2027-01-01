@@ -6,6 +6,10 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 ## 2027-01-01
 
+- **删掉最新指标表 `metrics_ttm/us`、`metrics_ttm/cn`**。里面的市值、估值和比率都能由日线和基本面表直接算，不再另存一份。
+  - 怎么代替：用 `load_bars` 读 `fundamentals` 的列现算，历史上每一天都有。例如市值是 `close * fundamentals.shares_out`，市盈率再除以 `fundamentals.net_income_ttm`，市净率除以 `fundamentals.stockholders_equity`。股息率是近一年每股分红除以收盘价，美股的分红取 `events.dividend_ttm`，A 股把 `cash_dividend` 按近 365 天加起来。
+  - 其他表不变，回测和因子检验不用重跑。
+
 - **美股内部人交易改了时间和金额的记法**（[#95](https://github.com/AlphaPilotHQ/apilot/issues/95)、[#117](https://github.com/AlphaPilotHQ/apilot/issues/117)）。用到这两张表的因子和回测要改写、重跑。
   - **`insider/us`**：只有日期的 `filing_date` 换成两个精确到秒的时刻（UTC），`accepted` 是 SEC 受理的时刻，`collected` 是我们第一次采到的时刻。这次上线以前的没有记过采集时刻，按受理之后的下一个整点估算。原来的披露日是 `accepted` 换成美东时间的日期，60.7 万份里 36 份不同，是 SEC 事后调整过披露日的。年文件改按 `accepted`（UTC）的年份分。
   - **`events/1d/us`**：删掉 `insider_buy_90d`、`insider_sell_90d`，换成 2015 年以来的累计金额 `insider_buy_cumulative`、`insider_sell_cumulative`。要看多长时间，用 `delta` 相减：`delta(events.insider_buy_cumulative, 21)` 是近 21 根 K 线的买入额，原来的 90 天大约是 63 根日线。

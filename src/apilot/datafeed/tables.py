@@ -38,7 +38,7 @@ def load_table(
 
     Args:
         market: ``us`` 或 ``cn``。
-        table: 表名，如 ``profile``、``financials``、``metrics_ttm``。
+        table: 表名，如 ``profile``、``financials``、``dividends``。
         symbols: 只要这些代码的行；默认全部。按公司编号存的表（``BY_CIK``）给了代码时，
             结果的 ``symbol`` 是给的代码（同一家公司的几个代码各一份）；没给时是这家公司最近
             一段用的代码。
