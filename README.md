@@ -174,7 +174,7 @@ ap.trade(Momentum, "BTC-USD-PERP,ETH-USD-PERP,SOL-USD-PERP", "1d", key)
 
 ## More examples
 
-- **[Risk parity & volatility targeting (SPY + Gold)](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/risk_parity.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/risk_parity.ipynb)) — A 2017–2026 comparison of 100% SPY (+275.1%, -33.8% drawdown), 60/40 SPY + TLT (+119.9%, 0.75 Sharpe), SPY + GLD 1.0× risk parity (+247.4%, -19.2% drawdown), and 15% target volatility (**+394.4%** after 3M Treasury + 1% financing cost, 17.5% volatility, -29.4% drawdown).
+- **[Risk parity & volatility targeting (SPY + Gold)](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/risk_parity.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/risk_parity.ipynb)) — A 2017–2026 comparison of 100% SPY (+275.1%, -33.8% drawdown), 60/40 SPY + TLT (+119.9%, 0.75 Sharpe), SPY + GLD 1.0× risk parity (+247.4%, -19.2% drawdown), and 15% target volatility (**+394.0%** after 3M Treasury + 1% financing cost, 17.5% volatility, -29.4% drawdown).
 - **[US insider purchases with a 20% position cap](https://github.com/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.ipynb)** ([Open in Colab](https://colab.research.google.com/github/AlphaPilotHQ/apilot/blob/main/examples/insider_buying.ipynb)) — Use Form 4 filings to identify consecutive purchases by multiple insiders, including at least one opportunistic buyer. Invest the balance in SPY. The backtest covers 2018-01-03 to 2026-12-18, including dividends and trading costs of 3 bps per side.
 
   | Portfolio | CAGR | Max drawdown | Sharpe ratio |

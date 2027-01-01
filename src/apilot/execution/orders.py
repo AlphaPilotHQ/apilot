@@ -41,7 +41,7 @@ def plan_targets(
 
     Returns:
         ``{signals, skipped, targets}``。targets 是调仓后各标的的仓位，含全部持仓。signals
-        是每条腿的差额、skipped 是没调到目标的腿还差的量，只给运行日志看：真实差额、部分
+        是每条腿的差额、skipped 是没调到目标的腿还差的量，都不拿去下单：真实差额、部分
         成交与重试由 ``plan_orders`` 按 targets 和下单时的仓位重新计算。
 
     Raises:
