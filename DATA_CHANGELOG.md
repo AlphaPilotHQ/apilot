@@ -13,6 +13,14 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
   - 新申报改为每小时采一次，原来一天两次。
   - **手动下载的用户**请更新 `insider/us`、`events/1d/us` 的全部年份和 `index.json`。`eps_surprise`、`dividend_ttm` 不变。
 
+- **美股财报数据按采到的时刻起用**（[#95](https://github.com/AlphaPilotHQ/apilot/issues/95)）。用到 `fundamentals`、`events.eps_surprise` 的美股小时线回测要重跑，日线有约 0.4% 的股票日看到的数不同。
+  - **`financials/us`、`share_classes/us`**：`available` 改名 `accepted`，还是 SEC 受理的时刻，值没变；加一列 `collected`，是我们第一次采到的时刻（都是 UTC）。这次上线以前的没有记过采集时刻，按公开之后的下一个整点估算：美东 17:30 以后受理的（约 9%），SEC 下一个工作日早上 6 点才公开。
+  - **`earnings/us`**：加一列 `collected`，第一次采到这个每股收益实际值的时刻；以前的按发布次日 17:00 UTC 估算。
+  - **`fundamentals/1d/us`**：原来一律从受理后的下一个 UTC 零点起能用，现在从 `collected` 起。盘前、盘中受理的当天就用得上，例如 `AAPL` 2026-11-03 13:05 受理的年报，原来 11-04 00:00 起，现在 11-03 14:00 起；晚间受理的不再提前看到，例如 `WPM` 2026-08-06 22:47 受理的，原来 08-07 00:00 起，现在 11:00 起。营收、利润、资产、股数的数值不变。
+  - **`events/1d/us`** 的 `eps_surprise`：原来从发布次日零点起能用，现在从 `collected` 起，日线不受影响。
+  - 新的年报、季报改为每小时采一次，原来一天两次。
+  - **手动下载的用户**请更新 `financials/us`、`fundamentals/1d/us`、`events/1d/us` 的全部年份，`share_classes/us`、`earnings/us`、`shares/us` 和 `index.json`。
+
 ## 2026-12-30
 
 - **股票历史数据已更新**。用到下列股票或字段的选股、因子和回测需要重跑。原始日线、小时线和成交量不变。
