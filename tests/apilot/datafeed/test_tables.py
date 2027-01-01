@@ -48,8 +48,8 @@ def test_yearly_files_are_joined_and_years_without_a_file_are_skipped(objects):
         tables.load_table("cn", "financials", years=[2010])
 
 
-def test_insider_trades_are_read_by_ticker_and_filing_year(objects):
-    """内部人交易按公司编号存、按披露年份分文件：表里自带的代码是申报里写的（改名前是 FB），
+def test_insider_trades_are_read_by_ticker_and_year(objects):
+    """内部人交易按公司编号存、按受理年份分文件：表里自带的代码是申报里写的（改名前是 FB），
     读出来按对应表换成现在的 META。"""
     objects["ciks/us.parquet"] = _parquet(
         symbol=["META", "MSFT"],

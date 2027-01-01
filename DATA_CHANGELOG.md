@@ -4,6 +4,15 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
+## 2027-01-01
+
+- **美股内部人交易改了时间和金额的记法**（[#95](https://github.com/AlphaPilotHQ/apilot/issues/95)、[#117](https://github.com/AlphaPilotHQ/apilot/issues/117)）。用到这两张表的因子和回测要改写、重跑。
+  - **`insider/us`**：只有日期的 `filing_date` 换成两个精确到秒的时刻（UTC），`accepted` 是 SEC 受理的时刻，`collected` 是我们第一次采到的时刻。这次上线以前的没有记过采集时刻，按受理之后的下一个整点估算。原来的披露日是 `accepted` 换成美东时间的日期，60.7 万份里 36 份不同，是 SEC 事后调整过披露日的。年文件改按 `accepted`（UTC）的年份分。
+  - **`events/1d/us`**：删掉 `insider_buy_90d`、`insider_sell_90d`，换成 2015 年以来的累计金额 `insider_buy_cumulative`、`insider_sell_cumulative`。要看多长时间，用 `delta` 相减：`delta(events.insider_buy_cumulative, 21)` 是近 21 根 K 线的买入额，原来的 90 天大约是 63 根日线。
+  - **从什么时候起能用**：原来一律是披露日次日 UTC 零点，小时线回测会提前看到还没提交的申报，例如 `ACHR` 2026-12-29 01:02 受理的一份，00:00 就读到了。现在从 `collected` 起。日线上约 24% 的申报会早一个交易日用上，多数是美股盘前、盘中提交的。
+  - 新申报改为每小时采一次，原来一天两次。
+  - **手动下载的用户**请更新 `insider/us`、`events/1d/us` 的全部年份和 `index.json`。`eps_surprise`、`dividend_ttm` 不变。
+
 ## 2026-12-30
 
 - **股票历史数据已更新**。用到下列股票或字段的选股、因子和回测需要重跑。原始日线、小时线和成交量不变。
