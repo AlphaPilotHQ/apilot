@@ -57,10 +57,10 @@
 - 净资产含少数股东、偏大的：`ET` 2018-08 到 2026-08 用季报时高 70 多亿到 300 多亿美元，`XIFR` 2019 年起用年报时约是实际的 2 到 4.5 倍。
 - 总负债空着的：`NGL`，`MCEP` 2017-02-26 起。`NGL` 的优先单位不在 SEC 汇总数据里，以后新收的申报推出来的会偏高约 7%。
 
-**少数小公司的历史股数差了上千倍**（`shares/us`、`fundamentals/1d/us` 的 `shares_out`，[#39](https://github.com/AlphaPilotHQ/apilot/issues/39)）
-参照股数里有少数不可能的值：超过 300 亿股的有 187 行、55 个代码，`shares_out` 跟着错的有 150 行、41 个代码，多是小公司、SPAC、优先股和权证。其中 186 行来自 2026-12-10 之前的第三方数据源，多数是单位错了，也有外国公司的普通股股数配上了存托股份的价格（Enel Américas `ENIA` 的 6 行，一份存托股份是 50 股）；1 行是之后的（权证 `SVREW`，1,080 亿股）。算市值前先去掉超过 300 亿股的行，这些行都不在成交额前 1000 的股票里。另有 6 家小公司合股后交的申报，封面上还是合股前的股数，到下一份申报为止大 5–100 倍，合计 182 个股日：`BKTI` 2023-05、`LFWD` 2024-04、`PVLA` 2024-04、`BGLC` 2025-04、`LNZA` 2025-08、`UGRO` 2026-02。`shares/us` 里 `shares` 为空的 403 行是有意留的，表示从那时起没有可用的股数。
+**少数小公司的历史股数差了上千倍**（`fundamentals/1d/us` 的 `shares_out`，[#39](https://github.com/AlphaPilotHQ/apilot/issues/39)）
+封面股数用不了时，`shares_out` 取 Nasdaq 和更早的第三方数据源的参照股数，里面有少数不可能的值：超过 300 亿股的有 187 行、55 个代码，`shares_out` 跟着错的有 150 行、41 个代码，多是小公司、SPAC、优先股和权证。其中 186 行来自 2026-12-10 之前的第三方数据源，多数是单位错了，也有外国公司的普通股股数配上了存托股份的价格（Enel Américas `ENIA` 的 6 行，一份存托股份是 50 股）；1 行是之后的（权证 `SVREW`，1,080 亿股）。算市值前先去掉超过 300 亿股的行，这些行都不在成交额前 1000 的股票里。另有 6 家小公司合股后交的申报，封面上还是合股前的股数，到下一份申报为止大 5–100 倍，合计 182 个股日：`BKTI` 2023-05、`LFWD` 2024-04、`PVLA` 2024-04、`BGLC` 2025-04、`LNZA` 2025-08、`UGRO` 2026-02。
 
-**13 只外国公司的参照股数可能没按存托比例折对**（`shares/us`、`fundamentals/1d/us` 的 `shares_out`，[#79](https://github.com/AlphaPilotHQ/apilot/issues/79)）
+**13 只外国公司的股数可能没按存托比例折对**（`fundamentals/1d/us` 的 `shares_out`，[#79](https://github.com/AlphaPilotHQ/apilot/issues/79)）
 `AMBR`、`AMTD`、`ANL`、`ARBK`、`BN`、`CANF`、`DBVT`、`EVAX`、`LITB`、`NIPG`、`PLL`、`STKH`、`XTLB`：一份存托凭证抵几股改过，或者没查到公告，部分时段的股数差几倍到几十倍。除 `BN` 外都是小公司，算市值时先去掉。
 
 **公司重组、并购、借壳、刚上市前后，股数可能错位**（`fundamentals/1d/us` 的 `shares_out`）
@@ -178,16 +178,11 @@ Binance 各合约允许的最高杠杆只有登录后的接口才给，`index.js
 
 **美股的历史股数都按后来的拆股折算过**（[#42](https://github.com/AlphaPilotHQ/apilot/issues/42)）
 英伟达 2014-05-22 记 223.6 亿股，是当时申报的 40 倍，因为后来拆了两次股。算历史市值要乘 `load_bars` 调整过的价格；乘原始日线的收盘价会错几十倍。
-- `fundamentals/1d/us` 的 `shares_out` 折算到今天，可以直接乘。
-- 原表 `shares/us` 的 `shares` 只折算到同一行 `counted` 那天，那天之后又拆过股的，要自己再乘拆股比例。
 
 **`earnings/us`：只有日期，没有盘前盘后**（[#43](https://github.com/AlphaPilotHQ/apilot/issues/43)）
 很多公司盘后才公布。用这张原表，从 `date` 的下一天起才算看得到，不然会用到未来数据。`events/1d/us` 的 `eps_surprise` 已经这样处理。
 
 **`events/1d/us`：`datetime` 可以晚于 `synced_until`**（[#38](https://github.com/AlphaPilotHQ/apilot/issues/38)）
 `datetime` 是这一行从什么时候起可以用，已经知道的除息等事件会提前写进来。取某一刻的状态，按 `datetime` 截，不要按 `synced_until` 截。
-
-**`share_classes/us`：照申报原样记，很多行没有代码**（[#41](https://github.com/AlphaPilotHQ/apilot/issues/41)）
-`symbol` 为空，是那份申报没给这个类别标代码（约 71%）；`class` 是申报里的原名。`shares` 和 `eps` 都空的行只说明这个代码属于哪个类别，多是优先股、债券。
 
 发现新的，或者这里写错了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。

@@ -4,6 +4,14 @@ AlphaPilot 行情数据里，已经发布的历史数据改了什么、要不要
 
 数据错了或缺了，请[提 issue](https://github.com/AlphaPilotHQ/apilot/issues)。
 
+## 2027-01-02
+
+- **美股股数只留 `fundamentals/1d/us` 的 `shares_out` 一处**。同一家公司的股数以前在四张表里都有，口径各不相同。`shares_out` 的值没变，回测和因子检验不用重跑。
+  - **删掉 `share_classes/us`**（财报首页分类别的股数），**`shares/us` 不再提供**（2026-12-10 起 Nasdaq 每天的股数，和更早的参照股数）。两张表的内容只用来算 `shares_out`。
+  - **`financials/us`** 删掉 `shares_outstanding`（财报首页的总股数）。`shares_basic`、`shares_diluted` 是算每股收益用的平均股数，还在。
+  - **怎么代替**：总股数用 `shares_out`，已经换算到和 `load_bars` 的价格同一口径，可以直接相乘算市值。
+  - **手动下载的用户**请更新 `financials/us` 的全部年份和 `index.json`。
+
 ## 2027-01-01
 
 - **删掉最新指标表 `metrics_ttm/us`、`metrics_ttm/cn`，新增 A 股事件表 `events/1d/cn`**。市值、估值和比率都能由别的表一行算出，不再另存一份。
